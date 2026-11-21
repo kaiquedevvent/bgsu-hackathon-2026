@@ -99,3 +99,30 @@ def test_one_click_fix_and_use_this_hotel():
     h = client.post("/api/whatif/apply", json={"request": REQ, "settings": {},
                                                 "changes": [{"field": "preferred_hotel", "op": "set", "value": "Courtyard Peoria Downtown"}]}).json()
     assert all(p["lodging"]["name"] == "Courtyard Peoria Downtown" for p in h["plan"]["packages"] if p["lodging"])
+
+
+def _ai_down(monkeypatch):
+    def boom(*a, **k):
+        raise aivana.AivanaError("The Aivana token balance is empty.", status=402)
+    monkeypatch.setattr(aivana, "structured", boom)
+    monkeypatch.setattr(aivana, "stream", boom)
+
+
+def test_when_ai_is_down_recommend_uses_a_labelled_rule(monkeypatch):
+    _ai_down(monkeypatch)
+    r = client.post("/api/recommend", json={"request": REQ, "settings": {}}).json()
+    assert r["fallback"] and r["recommendation"]["recommended_option_id"] in ("B", "C")
+    assert "Rule-based pick (AI unavailable)" in r["recommendation"]["headline"] and "not from the AI" in r["warnings"][0]
+    cheap = client.post("/api/recommend", json={"request": REQ, "settings": {}, "priorities": "keep it cheap"}).json()
+    totals = {p["id"]: p["costs_usd"]["total"] for p in cheap["plan"]["packages"] if p["feasible"]}
+    assert cheap["recommendation"]["recommended_option_id"] == min(totals, key=totals.get)
+
+
+def test_when_ai_is_down_chat_explains_and_memo_uses_template(monkeypatch):
+    _ai_down(monkeypatch)
+    r = client.post("/api/whatif", json={"request": REQ, "settings": {}, "message": "4 per room?"}).json()
+    assert not r["changed"] and r["error"] and "unavailable" in r["reply"]
+    memo = client.post("/api/memo", json={"request": REQ, "settings": {}, "package_id": "B"}).text
+    assert "Nothing has been booked" in memo and "template" in memo
+    check = client.post("/api/memo/check", json={"request": REQ, "settings": {}, "package_id": "B", "text": memo}).json()
+    assert check["unverified"] == []  # the template only uses the planner's numbers

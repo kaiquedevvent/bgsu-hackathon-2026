@@ -30,14 +30,23 @@
 <main>
   <!-- 1. Request -->
   <section class="view" id="view-request">
-    <div class="hero">
+    <div class="hero wide-hero">
       <h2>Where is the team playing?</h2>
-      <p class="muted">Describe the trip the way you would tell a colleague. FalconAway reads it, you check it, and the app prices real options.</p>
-      <textarea id="free-text" rows="4" placeholder="e.g. Away game at Bradley on Saturday, Dec 5 at 7 PM. 26 players, 3 coaches and 2 staff. We can't leave before 2 PM on Friday."></textarea>
-      <div class="chips" id="examples"></div>
-      <div class="row">
-        <button id="btn-parse" class="primary big">Plan this trip →</button>
-        <button id="btn-manual" class="link">Fill the form manually instead</button>
+      <p class="muted">Two ways to start. Either way you check every detail before anything is priced.</p>
+      <div class="choices">
+        <div class="choice">
+          <h3>📋 Paste the coach's message</h3>
+          <p class="muted">Paste the email or text you got, or type it the way you'd tell a colleague. Aivana fills the form for you.</p>
+          <textarea id="free-text" rows="5" placeholder="e.g. Away game at Bradley on Saturday, Dec 5 at 7 PM. 26 players, 3 coaches and 2 staff. We can't leave before 2 PM on Friday."></textarea>
+          <div class="chips" id="examples"></div>
+          <button id="btn-parse" class="primary big">Fill the form for me →</button>
+        </div>
+        <div class="choice">
+          <h3>✏️ Fill in a form</h3>
+          <p class="muted">Already know the details? Enter them like a flight search: opponent, date, players, coaches, staff and the earliest departure.</p>
+          <ul class="formlist"><li>Opponent and game date</li><li>Who travels</li><li>Earliest departure</li><li>Optional: budget, hotel cap, dinner cuisine</li></ul>
+          <button id="btn-manual" class="big">Open the form →</button>
+        </div>
       </div>
       <div class="loader hidden" id="parse-loader"><div class="bar"><i></i></div><p class="phrase"></p></div>
       <div id="request-msgs"></div>
@@ -48,7 +57,7 @@
   <section class="view" id="view-review">
     <div class="card">
       <h2>Check the details</h2>
-      <p class="muted">Nothing is calculated until you confirm. Fix anything the AI got wrong.</p>
+      <p class="muted" id="review-sub">Nothing is calculated until you confirm. Fix anything the AI got wrong.</p>
       <div id="review-msgs"></div>
       <form id="req-form" class="grid">
         <label>Opponent (away game at)

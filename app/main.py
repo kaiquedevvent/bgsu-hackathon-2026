@@ -206,7 +206,10 @@ def plan_stream(body: PlanIn):
 def recommend(body: RecommendIn):
     # recompute server-side; never trust client numbers
     result = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
-    rec = ai.recommend(result, body.priorities)
+    try:
+        rec = ai.recommend(result, body.priorities)
+    except aivana.AivanaError as e:  # AI down, no credits, rate limit: a labelled rule-based pick instead
+        rec = ai.rule_recommend(result, body.priorities, str(e))
     return {"plan": result, **rec}
 
 
@@ -220,10 +223,18 @@ def what_if(body: WhatIfIn):
                **{k: eff.get(k) for k in whatif.FIELDS if whatif.FIELDS[k][0] == "setting"},
                "meal_allowance_usd": eff["meal_per_diem_usd"], "game_date": before["game"]["date"]}
     current["hotels_you_can_choose"] = [h["name"] for h in before["compared"]["hotels"]]
-    d = ai.whatif_interpret(body.message, body.history, before, current)
+    try:
+        d = ai.whatif_interpret(body.message, body.history, before, current)
+    except aivana.AivanaError as e:
+        return {"intent": "unclear", "warnings": [], "changed": False, "error": True,
+                "reply": f"The AI is unavailable right now ({e}). Everything else still works: use the fix buttons and "
+                         "'Use this hotel' on this page, or change the details on the Review step."}
     base = {"intent": d["intent"], "warnings": d["warnings"], "changed": False}
     if d["intent"] == "recommend":
-        rec = ai.recommend(before, body.message)
+        try:
+            rec = ai.recommend(before, body.message)
+        except aivana.AivanaError as e:
+            rec = ai.rule_recommend(before, body.message, str(e))
         return {**base, "reply": rec["recommendation"]["headline"], "recommendation": {"plan": before, **rec}}
     if d["intent"] == "new_trip":
         return {**base, "reply": "A different opponent or game date is a new trip. Change it on the Review step and plan again."}
@@ -259,8 +270,10 @@ def _apply_and_diff(body, req0: dict, before: dict, changes: list[dict], base: d
     if body.recommend:
         try:
             out["recommendation"] = ai.recommend(after)
-        except (aivana.AivanaError, ValueError) as e:
-            out["warnings"].append(f"Could not refresh the AI recommendation: {e}")
+        except aivana.AivanaError as e:
+            out["recommendation"] = {"plan": after, **ai.rule_recommend(after, "", str(e))}
+        except ValueError as e:
+            out["warnings"].append(f"Could not refresh the recommendation: {e}")
     return out
 
 
@@ -270,10 +283,17 @@ def memo(body: ApproveIn):
     result, pkg = _chosen(body)
 
     def chunks():
+        sent = False
         try:
-            yield from ai.memo_stream(result, pkg)
+            for part in ai.memo_stream(result, pkg):
+                sent = True
+                yield part
         except aivana.AivanaError as e:
-            yield f"\n\n[[ERROR]] {e}"
+            if not sent:  # nothing streamed yet: give the approver a memo written by code from the same facts
+                log.warning("memo stream failed, using template: %s", e)
+                yield ai.template_memo(result, pkg)
+            else:
+                yield f"\n\n[[ERROR]] {e}"
     return StreamingResponse(chunks(), media_type="text/plain; charset=utf-8")
 
 

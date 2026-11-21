@@ -29,7 +29,7 @@ Open http://localhost:8000. The header shows which data sources are live.
 | Command | What it does |
 |---|---|
 | `python scripts/check_apis.py` | Checks every external API with your keys (uses 2 SerpApi searches) |
-| `pytest -q` | 63 tests; Aivana and the map APIs are mocked, so no key or network is needed. They also run on every push (GitHub Actions) |
+| `pytest -q` | 68 tests; Aivana and the map APIs are mocked, so no key or network is needed. They also run on every push (GitHub Actions) |
 | `python scripts/ai_accuracy.py` | AI accuracy test against the real Aivana API (~30k tokens), writes [`docs/ACCURACY.md`](docs/ACCURACY.md) |
 | `python scripts/validate_datapack.py` | Checks the data pack: schema, every price has a source and date, roster is synthetic |
 
@@ -85,7 +85,11 @@ The agent panel shows the tokens used since the server started, per feature (`GE
   memo is compared with the planner's numbers. Anything else is highlighted in the memo.
 - **Human review**: the parsed request is shown for review before any cost is computed; the final choice is always the user's.
 - **Errors are handled**: retries with backoff and `Retry-After` on 429/502/504/network errors; clear messages
-  for 401, 402 (empty token balance), 422; planning never needs the AI, so the form path works when Aivana is down.
+  for 401, 402 (empty token balance), 422.
+- **Works without the AI**: planning, pricing and the BGSU checks never call Aivana, so the form path always works.
+  If Aivana is down or out of credits, the recommendation falls back to a simple rule in code (clearly labelled
+  "Rule-based pick (AI unavailable)"), the memo is written from a code template with the same facts, and the agent
+  explains what still works.
 
 ## Accuracy test (Level 3)
 
@@ -151,6 +155,22 @@ years, 3 coaches, 2 staff. Schedule, venues, approved charter vendors and BGSU p
 - Approvals and token counters are kept in memory (demo); the public OpenStreetMap servers can be slow, so we use
   them only as a backup and never wait more than 25 s.
 - The accuracy test has 12 cases; more cases would give a tighter estimate.
+
+## Roadmap
+
+Several things a production version would need already work here (live hotel prices, real routes, any opponent and
+date, quote emails, calendar export). Next, in order:
+
+1. **Next weeks**: restroom rule for long bus trips; official GSA per diem by city instead of default meal rates;
+   budget vs actual after the trip; stays longer than one night; more than one vehicle type per trip.
+2. **Pilot with BGSU men's soccer**: real quotes from the BGSU-approved vendors replacing the benchmarks (the engine
+   already takes rates as inputs); approval flow coach → athletics operations → finance using the memo;
+   BGSU single sign-on and the real travel roster, with dietary needs visible only to staff who need them.
+3. **All of BGSU Athletics**: every sport and vehicle size (vans for small teams), flights when a trip is beyond
+   12 hours by bus, and a season view of the travel budget across teams.
+
+**How we will know it works**: minutes from the coach's message to an approved plan; the gap between our estimate
+and the final invoice per trip; how often a plan is approved without being redone.
 
 ## Project layout
 

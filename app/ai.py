@@ -323,3 +323,63 @@ def whatif_interpret(message: str, history: list[dict], result: dict, current: d
             if not any(abs(float(m.replace(",", "")) - k) <= 1 for k in known):
                 warnings.append(f"The AI mentioned ${m}, which the app did not compute. Trust the cost table.")
     return {**d, "warnings": warnings}
+
+
+# ---------- When Aivana is unavailable: simple, labelled code fallbacks (the planner never needs the AI) ----------
+
+def rule_recommend(result: dict, priorities: str = "", reason: str = "") -> dict:
+    """Pick a package by a plain rule: within the budget cap if possible; 'cheap/budget' in the priorities ->
+    lowest cost, otherwise -> most rest before the game, then lowest cost. Labelled as not AI."""
+    pkgs = [p for p in result["packages"] if p["feasible"]]
+    if not pkgs:
+        raise ValueError("No package is feasible with these settings, so there is nothing to recommend.")
+    cap = result["request"].get("budget_cap_usd")
+    pool = [p for p in pkgs if not cap or p["costs_usd"]["total"] <= cap] or pkgs
+    cheap = any(w in (priorities or "").lower() for w in ("cheap", "budget", "cost", "save", "money"))
+    key = (lambda p: p["costs_usd"]["total"]) if cheap else \
+        (lambda p: (-p["metrics"]["rest_hours_before_game"], p["costs_usd"]["total"]))
+    pick = min(pool, key=key)
+    why = "lowest estimated cost" if cheap else "most rest before the game"
+    options = []
+    for p in result["packages"]:
+        pros, cons = [], []
+        if p["feasible"]:
+            pros.append(f"{p['metrics']['rest_hours_before_game']} h rest before the game")
+            if p["lodging"]:
+                pros.append(f"Hotel {p['lodging']['travel_min_to_venue']:.0f} min from the stadium")
+            if cap and p["costs_usd"]["total"] > cap:
+                cons.append("Over the budget cap")
+        else:
+            cons.append("Not feasible as planned")
+        options.append({"id": p["id"], "pros": pros, "cons": cons})
+    rec = {"recommended_option_id": pick["id"],
+           "headline": f"Rule-based pick (AI unavailable): {pick['id']} · {pick['name']}, the {why}"
+                       + (" within your budget" if cap and pick in pool and pool != pkgs else "") + ".",
+           "options": options, "watch_outs": []}
+    note = "Aivana is unavailable right now" + (f" ({reason})" if reason else "") + \
+           ". This pick comes from a simple rule in our code, not from the AI."
+    return {"recommendation": rec, "warnings": [note], "fallback": True, "usage": None, "request_id": None}
+
+
+def template_memo(result: dict, pkg: dict) -> str:
+    """Approval memo written by code from the same facts, used when the AI cannot stream one."""
+    f = memo_facts(result, pkg)
+    g, p, t, c = f["game"], f["package"], f["package"]["timeline"], f["package"]["costs_usd"]
+    hotel = p["hotel"]
+    lines = [
+        "## Summary",
+        f"Package {p['id']} ({p['name']}) for the away game at {g['opponent']} ({g['venue']}, {g['city']}, {g['state']}) "
+        f"on {g['date']}, kickoff {g['kickoff_local']} local. {f['travelers']['total']} travelers. "
+        "**Nothing has been booked.** All costs are estimates.",
+        "", "## Itinerary",
+        f"- Depart BGSU: {t['depart_home']}", f"- Arrive: {t['arrive_city']}", f"- Kickoff: {t['kickoff']}",
+        f"- Leave after the game: {t['leave_after_game']}", f"- Back at BGSU: {t['return_home']}",
+        "", "## Estimated costs",
+        f"- Transport: ${c['transport']:,} ({p['bus']})",
+        f"- Lodging: ${c['lodging']:,}" + (f" ({hotel['rooms']} rooms at {hotel['name']})" if hotel else " (no hotel)"),
+        f"- Meals: ${c['meals']:,}", f"- **Total: ${c['total']:,}**",
+        "", "## Policies and checks", *[f"- {n}" for n in f["notices"]],
+        "", "## Next steps", *[f"- {s}" for s in f["next_steps"]],
+        "", "_Written from a template because the AI was unavailable._",
+    ]
+    return "\n".join(lines)

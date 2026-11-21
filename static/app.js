@@ -225,16 +225,24 @@ $("#btn-parse").addEventListener("click", async (e) => {
     fillForm(r.request);
     const rm = $("#review-msgs"); rm.innerHTML = "";
     msg(rm, "ok", "Filled from your text by the AI. Please check every field.");
+    $("#review-sub").textContent = "Nothing is calculated until you confirm. Fix anything the AI got wrong.";
     (r.errors || []).forEach((m) => msg(rm, "error", m));
     if (r.missing.length) msg(rm, "warn", `Not stated in your text: ${r.missing.join(", ")}. These fields are marked in red below.`);
     $$("#req-form .missing").forEach((el) => el.classList.remove("missing"));
     r.missing.forEach((m) => $(`#req-form [name=${m}]`)?.classList.add("missing"));
     r.warnings.forEach((w) => msg(rm, "warn", w));
     go("review");
-  } catch (err) { msg(out, "error", err.message); } finally { e.target.disabled = false; }
+  } catch (err) {
+    msg(out, "error", err.message);
+    msg(out, "warn", "You can still plan this trip without the AI: use \"Open the form →\". Pricing and the BGSU checks never need the AI.");
+  } finally { e.target.disabled = false; }
 });
 $("#req-form").addEventListener("input", (e) => e.target.classList?.remove("missing"));  // edited = checked by a person
-$("#btn-manual").addEventListener("click", () => { $("#review-msgs").innerHTML = ""; validateForm(); go("review"); });
+$("#btn-manual").addEventListener("click", () => {
+  $("#review-msgs").innerHTML = ""; $$("#req-form .missing").forEach((el) => el.classList.remove("missing"));
+  $("#review-sub").textContent = "Fill in the trip. Fields in red are required. Nothing is calculated until you confirm.";
+  validateForm(); go("review");
+});
 
 // ---------- 2 → 3 → 4: plan with live progress ----------
 async function* streamEvents(path, body) {
