@@ -1,0 +1,172 @@
+{
+ "ts": 1795251248.3874528,
+ "fetched_at": "2026-11-21 08:54 UTC",
+ "key": {
+  "q": "hotels near University of Evansville, Evansville, IN",
+  "in": "2026-12-29"
+ },
+ "data": [
+  {
+   "name": "Comfort Inn & Suites Evansville Airport",
+   "price": 78.0,
+   "lat": 38.0130233,
+   "lon": -87.53864279999999,
+   "breakfast": true,
+   "rating": 4,
+   "url": "https://www.choicehotels.com/indiana/evansville/comfort-inn-hotels/in395?mc=llgoxxpx"
+  },
+  {
+   "name": "DoubleTree by Hilton Evansville",
+   "price": 124.0,
+   "lat": 37.9710305,
+   "lon": -87.56674830000001,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.hilton.com/en/hotels/evveddt-doubletree-evansville/?SEO_id=GMB-AMER-DT-EVVEDDT"
+  },
+  {
+   "name": "Holiday Inn Express Evansville, an IHG Hotel",
+   "price": 95.0,
+   "lat": 37.9742359,
+   "lon": -87.4580652,
+   "breakfast": true,
+   "rating": 4.6,
+   "url": "https://www.ihg.com/holidayinnexpress/hotels/us/en/evansville/evvkd/hoteldetail?cm_mmc=GoogleMaps-_-EX-_-US-_-EVVKD"
+  },
+  {
+   "name": "Hyatt Place Evansville / Downtown",
+   "price": 119.0,
+   "lat": 37.9682312,
+   "lon": -87.5711288,
+   "breakfast": true,
+   "rating": 4.5,
+   "url": "https://www.hyatt.com/hyatt-place/en-US/sdfzv-hyatt-place-evansville-downtown?src=corp_lclb_google_seo_sdfzv&utm_source=google&utm_medium=organic&utm_campaign=lmr"
+  },
+  {
+   "name": "Holiday Inn Express & Suites Evansville Downtown, an IHG Hotel",
+   "price": 106.0,
+   "lat": 37.968212099999995,
+   "lon": -87.5733947,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.ihg.com/holidayinnexpress/hotels/us/en/evansville/evvws/hoteldetail"
+  },
+  {
+   "name": "Bally's Evansville Casino & Hotel",
+   "price": 93.0,
+   "lat": 37.972898799999996,
+   "lon": -87.5787336,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://casinos.ballys.com/evansville/"
+  },
+  {
+   "name": "Drury Inn & Suites Evansville East",
+   "price": 114.0,
+   "lat": 37.9777179,
+   "lon": -87.4634305,
+   "breakfast": true,
+   "rating": 4.6,
+   "url": "https://www.druryhotels.com/locations/evansville-in/drury-inn-and-suites-evansville-east?utm_campaign=gmb&utm_medium=organic&utm_source=local2"
+  },
+  {
+   "name": "Hilton Garden Inn Evansville",
+   "price": 107.0,
+   "lat": 37.9750747,
+   "lon": -87.45626519999999,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.hilton.com/en/hotels/evvevgi-hilton-garden-inn-evansville/?SEO_id=GMB-AMER-GI-EVVEVGI"
+  },
+  {
+   "name": "Spark by Hilton Evansville East IN",
+   "price": 66.0,
+   "lat": 37.9777817,
+   "lon": -87.455424,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://www.hilton.com/en/hotels/evvespe-spark-evansville-east-in/?SEO_id=GMB-AMER-PE-EVVESPE"
+  },
+  {
+   "name": "La Quinta Inn & Suites by Wyndham Evansville",
+   "price": 72.0,
+   "lat": 37.9787017,
+   "lon": -87.4546391,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.wyndhamhotels.com/laquinta/evansville-indiana/la-quinta-evansville/overview?CID=LC:6ysy27krtpcrqev:52852&iata=00093796"
+  },
+  {
+   "name": "Fairfield Inn Evansville East",
+   "price": 77.0,
+   "lat": 37.9750203,
+   "lon": -87.45765879999999,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.marriott.com/en-us/hotels/evvin-fairfield-inn-evansville-east/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Courtyard by Marriott Evansville East",
+   "price": 134.0,
+   "lat": 37.9726445,
+   "lon": -87.45520820000002,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.marriott.com/en-us/hotels/evvcy-courtyard-evansville-east/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Comfort Inn Evansville East",
+   "price": 57.0,
+   "lat": 37.972753,
+   "lon": -87.451329,
+   "breakfast": true,
+   "rating": 3.6,
+   "url": "https://www.choicehotels.com/indiana/evansville/comfort-inn-hotels/in156?mc=llgoxxpx"
+  },
+  {
+   "name": "Garner Hotel Evansville East by IHG",
+   "price": 73.0,
+   "lat": 37.9795571,
+   "lon": -87.4549748,
+   "breakfast": true,
+   "rating": 4.4,
+   "url": "https://www.ihg.com/garner-hotels/hotels/us/en/evansville/evvcd/hoteldetail?cm_mmc=GoogleMaps-_-RN-_-US-_-EVVCD"
+  },
+  {
+   "name": "Hampton Inn Evansville/Airport",
+   "price": 113.0,
+   "lat": 38.034073,
+   "lon": -87.5379574,
+   "breakfast": true,
+   "rating": 4.5,
+   "url": "https://www.hilton.com/en/hotels/evvaphx-hampton-evansville-airport/?SEO_id=GMB-AMER-HX-EVVAPHX"
+  },
+  {
+   "name": "Spark by Hilton Evansville Downtown",
+   "price": 81.0,
+   "lat": 37.9841099,
+   "lon": -87.5741536,
+   "breakfast": true,
+   "rating": 3.4,
+   "url": "https://www.hilton.com/en/hotels/evvdtpe-spark-evansville-downtown/?SEO_id=GMB-AMER-PE-EVVDTPE"
+  },
+  {
+   "name": "Holiday Inn Express Evansville - West by IHG",
+   "price": 103.0,
+   "lat": 37.9732647,
+   "lon": -87.6456761,
+   "breakfast": true,
+   "rating": 4.2,
+   "url": "https://www.ihg.com/holidayinnexpress/hotels/us/en/evansville/evvkk/hoteldetail?cm_mmc=GoogleMaps-_-EX-_-US-_-EVVKK"
+  },
+  {
+   "name": "Home2 Suites by Hilton Evansville",
+   "price": 138.0,
+   "lat": 37.9727178,
+   "lon": -87.4568743,
+   "breakfast": true,
+   "rating": 4.6,
+   "url": "https://www.hilton.com/en/hotels/evvwsht-home2-suites-evansville/?SEO_id=GMB-AMER-HT-EVVWSHT"
+  }
+ ]
+}

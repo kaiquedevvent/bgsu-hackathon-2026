@@ -20,6 +20,7 @@ PARSE_SCHEMA = {
         "opponent": {"type": "string", "description": "Opponent school as written, e.g. 'Bradley'. Empty if not stated."},
         "date": {"type": "string", "description": "Game date YYYY-MM-DD. If the year is missing, use the next upcoming date after today. Empty if not stated."},
         "kickoff_local": {"type": "string", "description": "Kickoff time HH:MM (24h) local to the venue if stated, else empty."},
+        "game_weekday_stated": {"type": "string", "description": "Weekday the text gives for the GAME (e.g. 'Saturday'), else empty."},
         "players": {"type": "integer", "description": "Number of players traveling. 0 if not stated."},
         "coaches": {"type": "integer", "description": "Number of coaches. 0 if not stated."},
         "staff": {"type": "integer", "description": "Number of other staff. 0 if not stated."},
@@ -31,9 +32,9 @@ PARSE_SCHEMA = {
         "breakfast_included": {"type": "boolean", "description": "True only if the user asks for hotel breakfast."},
         "missing": {"type": "array", "items": {"type": "string"}, "description": "Names of required fields the text did not state."},
         "not_supported": {"type": "array", "items": {"type": "string"},
-                          "description": "Requests in the text that do not fit any field above (e.g. 'stay 9 days'), in a few words each."},
+                          "description": "Only travel requirements in the text that no field above can hold (e.g. 'stay 9 days', 'fly instead of bus'). Empty if none."},
     },
-    "required": ["opponent", "date", "kickoff_local", "players", "coaches", "staff", "earliest_departure", "budget_cap_usd",
+    "required": ["opponent", "date", "kickoff_local", "game_weekday_stated", "players", "coaches", "staff", "earliest_departure", "budget_cap_usd",
                  "lodging_cap_per_night_usd", "no_fast_food", "preferred_cuisines", "breakfast_included", "missing", "not_supported"],
 }
 
@@ -47,7 +48,7 @@ PARSE_SYSTEM = (
 
 def _context() -> str:
     venues = ", ".join(f"{v['opponent']} ({v['city']}, {v['state']})" for v in datapack.load()["venues"])
-    return f"Today is {dates.today():%A, %Y-%m-%d}. Known opponents: {venues}."
+    return (f"Today is {dates.today():%A, %Y-%m-%d}. Opponents with saved venues (others are allowed too): {venues}.")
 
 
 def parse_request(text: str) -> dict:
@@ -86,26 +87,35 @@ def parse_request(text: str) -> dict:
         v = req[field]
         if v and not re.search(rf"\b{int(v):,}\b|\b{int(v)}\b", text):
             warnings.append(f"'{field} = {v:,.0f}' does not appear in your text. Please check it.")
+    errors = []
     venue = datapack.find_venue(req["opponent"])
     if venue:
         req["opponent"] = venue["opponent"]  # canonical name; the date is never replaced
-    elif req["opponent"]:
-        warnings.append(f"FalconAway does not know where '{req['opponent']}' plays yet. Pick the opponent from the list.")
+    if req["opponent"]:
+        from .engine import check_destination
+        dest = check_destination(req["opponent"])
+        if not dest["ok"]:
+            errors.append(dest["message"])
+        elif dest.get("geocoded"):
+            warnings.append(f"{req['opponent']} is not a saved venue. Located automatically: {dest['message']}")
     if d.get("date") and not req["date"]:
         warnings.append(f"Could not read the game date '{d['date']}'. Please enter it.")
     if req["date"]:
         gd = date.fromisoformat(req["date"])
         if gd < dates.today():
             warnings.append(f"{gd:%a %b %d, %Y} is in the past. You can simulate it on the next equivalent date.")
+        stated = (d.get("game_weekday_stated") or "").strip().lower()
+        if stated and stated[:3] != f"{gd:%a}".lower():
+            warnings.append(f"You wrote {stated.title()}, but {gd:%b %d, %Y} is a {gd:%A}. Please check the date.")
         if req["earliest_departure"] and req["earliest_departure"][:10] > req["date"]:
             warnings.append("The earliest departure is after the game date. Please check it.")
-    for item in d.get("not_supported", [])[:5]:
+    for item in [x for x in d.get("not_supported", []) if "opponent" not in x.lower() and "list" not in x.lower()][:5]:
         warnings.append(f"FalconAway cannot plan this yet: {item}. The packages assume a return right after the game.")
     # Only required fields count as "missing"; caps and preferences are optional.
     missing = [m for m in d.get("missing", []) if m in ("opponent", "date", "players", "coaches", "staff")]
     if not req["players"] and "players" not in missing:
         missing.append("players")
-    return {"request": req, "missing": missing, "warnings": warnings,
+    return {"request": req, "missing": missing, "warnings": warnings, "errors": errors,
             "usage": res["usage"], "request_id": res["request_id"]}
 
 

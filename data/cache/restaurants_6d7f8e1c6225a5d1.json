@@ -1,0 +1,651 @@
+{
+ "ts": 1795251192.122144,
+ "fetched_at": "2026-11-21 08:53 UTC",
+ "key": {
+  "lat": 41.594459,
+  "lon": -93.772395,
+  "r": 5000
+ },
+ "data": [
+  {
+   "name": "Panchero's",
+   "cuisine": "mexican",
+   "fast_food": true,
+   "lat": 41.6240257,
+   "lon": -93.7549976,
+   "osm_url": "https://www.openstreetmap.org/node/757642837"
+  },
+  {
+   "name": "HuHot",
+   "cuisine": "mongolian_grill",
+   "fast_food": false,
+   "lat": 41.5997671,
+   "lon": -93.7584185,
+   "osm_url": "https://www.openstreetmap.org/node/757722302"
+  },
+  {
+   "name": "Chuck E. Cheese",
+   "cuisine": "pizza",
+   "fast_food": true,
+   "lat": 41.5945802,
+   "lon": -93.734563,
+   "osm_url": "https://www.openstreetmap.org/node/765336608"
+  },
+  {
+   "name": "Smashburger",
+   "cuisine": "burger",
+   "fast_food": true,
+   "lat": 41.59969,
+   "lon": -93.7355165,
+   "osm_url": "https://www.openstreetmap.org/node/765338192"
+  },
+  {
+   "name": "Chipotle",
+   "cuisine": "mexican",
+   "fast_food": true,
+   "lat": 41.597793,
+   "lon": -93.7502404,
+   "osm_url": "https://www.openstreetmap.org/node/765478856"
+  },
+  {
+   "name": "Jimmy John's",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5974154,
+   "lon": -93.7502638,
+   "osm_url": "https://www.openstreetmap.org/node/765478869"
+  },
+  {
+   "name": "Subway",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.616738,
+   "lon": -93.7349755,
+   "osm_url": "https://www.openstreetmap.org/node/765814629"
+  },
+  {
+   "name": "Tasty Tacos",
+   "cuisine": "mexican",
+   "fast_food": true,
+   "lat": 41.616766,
+   "lon": -93.7353135,
+   "osm_url": "https://www.openstreetmap.org/node/765814630"
+  },
+  {
+   "name": "Godfather's Pizza",
+   "cuisine": "pizza",
+   "fast_food": true,
+   "lat": 41.6157144,
+   "lon": -93.7408542,
+   "osm_url": "https://www.openstreetmap.org/node/766164153"
+  },
+  {
+   "name": "Qdoba",
+   "cuisine": "mexican",
+   "fast_food": true,
+   "lat": 41.6010227,
+   "lon": -93.758097,
+   "osm_url": "https://www.openstreetmap.org/node/766966296"
+  },
+  {
+   "name": "Cozy Cafe",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.5949797,
+   "lon": -93.7536062,
+   "osm_url": "https://www.openstreetmap.org/node/767570390"
+  },
+  {
+   "name": "Panera Bread",
+   "cuisine": "sandwich, bakery",
+   "fast_food": true,
+   "lat": 41.5950334,
+   "lon": -93.7609237,
+   "osm_url": "https://www.openstreetmap.org/node/767572226"
+  },
+  {
+   "name": "Palmer's Deli & Market",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5967407,
+   "lon": -93.7704378,
+   "osm_url": "https://www.openstreetmap.org/node/767577394"
+  },
+  {
+   "name": "Subway",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5951178,
+   "lon": -93.7623293,
+   "osm_url": "https://www.openstreetmap.org/node/767588270"
+  },
+  {
+   "name": "Taki Japanese Steakhouse",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.6174261,
+   "lon": -93.7348846,
+   "osm_url": "https://www.openstreetmap.org/node/775407580"
+  },
+  {
+   "name": "Ted's Coney Island West",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.617896,
+   "lon": -93.734111,
+   "osm_url": "https://www.openstreetmap.org/node/775407581"
+  },
+  {
+   "name": "Appare",
+   "cuisine": "japanese",
+   "fast_food": false,
+   "lat": 41.6278645,
+   "lon": -93.7347596,
+   "osm_url": "https://www.openstreetmap.org/node/775408199"
+  },
+  {
+   "name": "The Cheesecake Factory",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.5686806,
+   "lon": -93.8047764,
+   "osm_url": "https://www.openstreetmap.org/node/1029002597"
+  },
+  {
+   "name": "Panera Bread",
+   "cuisine": "sandwich, bakery",
+   "fast_food": true,
+   "lat": 41.5688342,
+   "lon": -93.8042373,
+   "osm_url": "https://www.openstreetmap.org/node/1029017889"
+  },
+  {
+   "name": "Samurai Sushi and Hibachi",
+   "cuisine": "asian",
+   "fast_food": false,
+   "lat": 41.5649177,
+   "lon": -93.806008,
+   "osm_url": "https://www.openstreetmap.org/node/1029083812"
+  },
+  {
+   "name": "McDonald's",
+   "cuisine": "burger",
+   "fast_food": true,
+   "lat": 41.5583556,
+   "lon": -93.7738836,
+   "osm_url": "https://www.openstreetmap.org/node/1029126761"
+  },
+  {
+   "name": "Coach's Pizza",
+   "cuisine": "pizza",
+   "fast_food": false,
+   "lat": 41.5620259,
+   "lon": -93.7844467,
+   "osm_url": "https://www.openstreetmap.org/node/1029181982"
+  },
+  {
+   "name": "Irina's Steak & Seafood",
+   "cuisine": "steak_house, seafood",
+   "fast_food": false,
+   "lat": 41.5604968,
+   "lon": -93.784437,
+   "osm_url": "https://www.openstreetmap.org/node/1029195649"
+  },
+  {
+   "name": "Smoothie King",
+   "cuisine": "juice",
+   "fast_food": true,
+   "lat": 41.5602881,
+   "lon": -93.7835894,
+   "osm_url": "https://www.openstreetmap.org/node/1029239522"
+  },
+  {
+   "name": "Abelardo's Mexican Restaurant",
+   "cuisine": "mexican",
+   "fast_food": true,
+   "lat": 41.5602821,
+   "lon": -93.7832648,
+   "osm_url": "https://www.openstreetmap.org/node/1029239536"
+  },
+  {
+   "name": "Banana Leaf Asian Bistro",
+   "cuisine": "asian",
+   "fast_food": false,
+   "lat": 41.5607087,
+   "lon": -93.7831112,
+   "osm_url": "https://www.openstreetmap.org/node/1029247240"
+  },
+  {
+   "name": "Jimmy John's",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5610898,
+   "lon": -93.7805773,
+   "osm_url": "https://www.openstreetmap.org/node/1029247242"
+  },
+  {
+   "name": "Fire Creek",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.5578757,
+   "lon": -93.7702897,
+   "osm_url": "https://www.openstreetmap.org/node/1029790605"
+  },
+  {
+   "name": "Quiznos",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5584279,
+   "lon": -93.76916,
+   "osm_url": "https://www.openstreetmap.org/node/1029790617"
+  },
+  {
+   "name": "Urban Cellar",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.5602258,
+   "lon": -93.7697268,
+   "osm_url": "https://www.openstreetmap.org/node/1029799888"
+  },
+  {
+   "name": "Johnny's Italian Steakhouse",
+   "cuisine": "steak_house",
+   "fast_food": false,
+   "lat": 41.5601499,
+   "lon": -93.791721,
+   "osm_url": "https://www.openstreetmap.org/node/1029799889"
+  },
+  {
+   "name": "Panchero's",
+   "cuisine": "mexican",
+   "fast_food": true,
+   "lat": 41.5669851,
+   "lon": -93.8101256,
+   "osm_url": "https://www.openstreetmap.org/node/1029890865"
+  },
+  {
+   "name": "Subway",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5896284,
+   "lon": -93.8080279,
+   "osm_url": "https://www.openstreetmap.org/node/1053098237"
+  },
+  {
+   "name": "Quiznos",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5898943,
+   "lon": -93.8063844,
+   "osm_url": "https://www.openstreetmap.org/node/1053318683"
+  },
+  {
+   "name": "Tsing Tsao",
+   "cuisine": "chinese",
+   "fast_food": false,
+   "lat": 41.6307169,
+   "lon": -93.7566316,
+   "osm_url": "https://www.openstreetmap.org/node/1199678794"
+  },
+  {
+   "name": "Denny's",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.6135494,
+   "lon": -93.7809703,
+   "osm_url": "https://www.openstreetmap.org/node/1219348099"
+  },
+  {
+   "name": "Subway",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.6300632,
+   "lon": -93.7792325,
+   "osm_url": "https://www.openstreetmap.org/node/1222686456"
+  },
+  {
+   "name": "Mama Lacona's",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.6300553,
+   "lon": -93.7823432,
+   "osm_url": "https://www.openstreetmap.org/node/1224838871"
+  },
+  {
+   "name": "Red Rossa",
+   "cuisine": "pizza",
+   "fast_food": false,
+   "lat": 41.6015395,
+   "lon": -93.7922379,
+   "osm_url": "https://www.openstreetmap.org/node/1236777147"
+  },
+  {
+   "name": "Z'Mariks Noodle Cafe",
+   "cuisine": "international",
+   "fast_food": false,
+   "lat": 41.6009,
+   "lon": -93.7921314,
+   "osm_url": "https://www.openstreetmap.org/node/1236777153"
+  },
+  {
+   "name": "Aura",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.6009829,
+   "lon": -93.7963666,
+   "osm_url": "https://www.openstreetmap.org/node/1236836064"
+  },
+  {
+   "name": "Mazatlan Mexican Restaurant",
+   "cuisine": "mexican",
+   "fast_food": false,
+   "lat": 41.6108087,
+   "lon": -93.7539228,
+   "osm_url": "https://www.openstreetmap.org/node/1256741962"
+  },
+  {
+   "name": "Subway",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5589012,
+   "lon": -93.7975152,
+   "osm_url": "https://www.openstreetmap.org/node/1291294111"
+  },
+  {
+   "name": "Subway",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.597673,
+   "lon": -93.714195,
+   "osm_url": "https://www.openstreetmap.org/node/1291302651"
+  },
+  {
+   "name": "Little Caesars",
+   "cuisine": "pizza",
+   "fast_food": true,
+   "lat": 41.6010656,
+   "lon": -93.7579736,
+   "osm_url": "https://www.openstreetmap.org/node/1292347962"
+  },
+  {
+   "name": "Agave Grill",
+   "cuisine": "mexican",
+   "fast_food": false,
+   "lat": 41.6012739,
+   "lon": -93.7972443,
+   "osm_url": "https://www.openstreetmap.org/node/1307333465"
+  },
+  {
+   "name": "Cozy Cafe",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.6307569,
+   "lon": -93.7823556,
+   "osm_url": "https://www.openstreetmap.org/node/1568190870"
+  },
+  {
+   "name": "Namaste",
+   "cuisine": "indian",
+   "fast_food": false,
+   "lat": 41.599975,
+   "lon": -93.7196468,
+   "osm_url": "https://www.openstreetmap.org/node/1676124267"
+  },
+  {
+   "name": "Mi Patria",
+   "cuisine": "ecuadorian",
+   "fast_food": false,
+   "lat": 41.5952176,
+   "lon": -93.7380249,
+   "osm_url": "https://www.openstreetmap.org/node/1785494036"
+  },
+  {
+   "name": "Buffet City",
+   "cuisine": "chinese, mongolian_grill",
+   "fast_food": false,
+   "lat": 41.6019466,
+   "lon": -93.739002,
+   "osm_url": "https://www.openstreetmap.org/node/1785509929"
+  },
+  {
+   "name": "Monterrey Mexican Restaurant",
+   "cuisine": "mexican",
+   "fast_food": false,
+   "lat": 41.6018397,
+   "lon": -93.7404321,
+   "osm_url": "https://www.openstreetmap.org/node/1785509930"
+  },
+  {
+   "name": "Subway",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5678782,
+   "lon": -93.8116491,
+   "osm_url": "https://www.openstreetmap.org/node/1817719616"
+  },
+  {
+   "name": "Taste of New York Pizza",
+   "cuisine": "pizza",
+   "fast_food": true,
+   "lat": 41.5670535,
+   "lon": -93.8110215,
+   "osm_url": "https://www.openstreetmap.org/node/1817732964"
+  },
+  {
+   "name": "Hungry Boyz",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.6228199,
+   "lon": -93.7564417,
+   "osm_url": "https://www.openstreetmap.org/node/1942240347"
+  },
+  {
+   "name": "Taco John's",
+   "cuisine": "mexican",
+   "fast_food": true,
+   "lat": 41.6316114,
+   "lon": -93.7567095,
+   "osm_url": "https://www.openstreetmap.org/node/1945412272"
+  },
+  {
+   "name": "Jimmy John's",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.6317116,
+   "lon": -93.7568115,
+   "osm_url": "https://www.openstreetmap.org/node/1945412275"
+  },
+  {
+   "name": "Subway",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.6141981,
+   "lon": -93.7702575,
+   "osm_url": "https://www.openstreetmap.org/node/2009340509"
+  },
+  {
+   "name": "China Garden",
+   "cuisine": "chinese",
+   "fast_food": true,
+   "lat": 41.6066525,
+   "lon": -93.7358161,
+   "osm_url": "https://www.openstreetmap.org/node/2077032475"
+  },
+  {
+   "name": "PepperJax Grill",
+   "cuisine": "american",
+   "fast_food": true,
+   "lat": 41.6011573,
+   "lon": -93.7540917,
+   "osm_url": "https://www.openstreetmap.org/node/2181953613"
+  },
+  {
+   "name": "Club Car Restaurant & Lounge",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.6011081,
+   "lon": -93.8032865,
+   "osm_url": "https://www.openstreetmap.org/node/2429489709"
+  },
+  {
+   "name": "Market Fresh Grille",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.6308654,
+   "lon": -93.7385336,
+   "osm_url": "https://www.openstreetmap.org/node/2560559522"
+  },
+  {
+   "name": "Sam & Louie's",
+   "cuisine": "pizza",
+   "fast_food": false,
+   "lat": 41.6167862,
+   "lon": -93.7355442,
+   "osm_url": "https://www.openstreetmap.org/node/2575278413"
+  },
+  {
+   "name": "The Wine Experience",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.5705476,
+   "lon": -93.8072286,
+   "osm_url": "https://www.openstreetmap.org/node/2581771650"
+  },
+  {
+   "name": "Table 128 Bistro & Bar",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.6015365,
+   "lon": -93.7925651,
+   "osm_url": "https://www.openstreetmap.org/node/2650537627"
+  },
+  {
+   "name": "Northern Lights Pizza",
+   "cuisine": "pizza",
+   "fast_food": true,
+   "lat": 41.5946602,
+   "lon": -93.8024054,
+   "osm_url": "https://www.openstreetmap.org/node/2663549581"
+  },
+  {
+   "name": "Pickerman's Deli",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5948227,
+   "lon": -93.8026079,
+   "osm_url": "https://www.openstreetmap.org/node/2663556297"
+  },
+  {
+   "name": "Gusto Pizza Company",
+   "cuisine": "pizza",
+   "fast_food": false,
+   "lat": 41.5997366,
+   "lon": -93.8293214,
+   "osm_url": "https://www.openstreetmap.org/node/2697974494"
+  },
+  {
+   "name": "Dunkin'",
+   "cuisine": "donut, coffee_shop",
+   "fast_food": true,
+   "lat": 41.5997547,
+   "lon": -93.8289995,
+   "osm_url": "https://www.openstreetmap.org/node/2697974510"
+  },
+  {
+   "name": "Subway",
+   "cuisine": "sandwich",
+   "fast_food": true,
+   "lat": 41.5850907,
+   "lon": -93.7887395,
+   "osm_url": "https://www.openstreetmap.org/node/2837088165"
+  },
+  {
+   "name": "Pizza Hut",
+   "cuisine": "pizza",
+   "fast_food": true,
+   "lat": 41.5850907,
+   "lon": -93.7884633,
+   "osm_url": "https://www.openstreetmap.org/node/2837088573"
+  },
+  {
+   "name": "Godfather's Pizza",
+   "cuisine": "pizza",
+   "fast_food": true,
+   "lat": 41.5851008,
+   "lon": -93.7890774,
+   "osm_url": "https://www.openstreetmap.org/node/2837091972"
+  },
+  {
+   "name": "Canton Chinese Cuisine",
+   "cuisine": "chinese",
+   "fast_food": false,
+   "lat": 41.5851008,
+   "lon": -93.7892251,
+   "osm_url": "https://www.openstreetmap.org/node/2837091973"
+  },
+  {
+   "name": "The Chicken Coop",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.5838469,
+   "lon": -93.7884365,
+   "osm_url": "https://www.openstreetmap.org/node/2837097110"
+  },
+  {
+   "name": "Papa John's",
+   "cuisine": "pizza",
+   "fast_food": true,
+   "lat": 41.5837827,
+   "lon": -93.789032,
+   "osm_url": "https://www.openstreetmap.org/node/2837099521"
+  },
+  {
+   "name": "Dino's",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.5837645,
+   "lon": -93.7898633,
+   "osm_url": "https://www.openstreetmap.org/node/2837110559"
+  },
+  {
+   "name": "China Jade",
+   "cuisine": "chinese",
+   "fast_food": false,
+   "lat": 41.5710373,
+   "lon": -93.7721958,
+   "osm_url": "https://www.openstreetmap.org/node/2838838127"
+  },
+  {
+   "name": "Domino's",
+   "cuisine": "pizza",
+   "fast_food": true,
+   "lat": 41.57248,
+   "lon": -93.7686741,
+   "osm_url": "https://www.openstreetmap.org/node/2838852423"
+  },
+  {
+   "name": "Nick's Tenderloins",
+   "cuisine": "american",
+   "fast_food": false,
+   "lat": 41.5606776,
+   "lon": -93.7807508,
+   "osm_url": "https://www.openstreetmap.org/node/2896479798"
+  },
+  {
+   "name": "Buffalo Wild Wings",
+   "cuisine": "wings",
+   "fast_food": false,
+   "lat": 41.5649103,
+   "lon": -93.8032604,
+   "osm_url": "https://www.openstreetmap.org/node/3013676371"
+  },
+  {
+   "name": "Iron Wok",
+   "cuisine": "asian",
+   "fast_food": false,
+   "lat": 41.5598621,
+   "lon": -93.7989713,
+   "osm_url": "https://www.openstreetmap.org/node/3013682912"
+  }
+ ]
+}

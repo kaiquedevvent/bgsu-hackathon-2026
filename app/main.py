@@ -9,6 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
@@ -16,7 +17,7 @@ from pydantic import BaseModel, Field, ValidationError
 load_dotenv()
 
 from . import ai, aivana, datapack, dates, live  # noqa: E402  (load .env before reading the key)
-from .engine import DISCLAIMER, EDITABLE, PlanError, TripRequest, plan, resolve_game  # noqa: E402
+from .engine import DISCLAIMER, EDITABLE, PlanError, TripRequest, check_destination, plan, resolve_game  # noqa: E402
 
 log = logging.getLogger("falconaway")
 
@@ -51,9 +52,10 @@ async def _bad_request(_: Request, exc: Exception):
     return JSONResponse({"error": str(exc)}, status_code=400)
 
 
+@app.exception_handler(RequestValidationError)
 @app.exception_handler(ValidationError)
-async def _invalid(_: Request, exc: ValidationError):
-    msgs = [f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()]
+async def _invalid(_: Request, exc):
+    msgs = [f"{str(e['loc'][-1]).replace('_', ' ').capitalize()}: {e['msg'].replace('Value error, ', '')}" for e in exc.errors()]
     return JSONResponse({"error": "; ".join(msgs)}, status_code=400)
 
 
@@ -61,6 +63,15 @@ async def _invalid(_: Request, exc: ValidationError):
 async def _ai_error(_: Request, exc: aivana.AivanaError):
     code = 503 if exc.status == 503 else 502
     return JSONResponse({"error": str(exc), "request_id": exc.request_id}, status_code=code)
+
+
+@app.middleware("http")
+async def _no_stale_ui(request: Request, call_next):
+    """Make the browser re-check the page and its JS/CSS on every load, so a new version is never mixed with an old one."""
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.get("/")
@@ -84,6 +95,11 @@ def meta():
         "settings": {k: {"value": raw[k]["value"], "origin": raw[k]["origin"], "range": EDITABLE.get(k)}
                      for k in list(EDITABLE) + ["meal_per_diem_usd"]},
     }
+
+
+@app.get("/api/destination")
+def destination(opponent: str):
+    return check_destination(opponent)
 
 
 @app.post("/api/parse")

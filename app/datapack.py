@@ -53,11 +53,14 @@ def venue_for(opponent: str):
     """Where an opponent plays (venues.csv), shaped like a game record. Dates come from the user, not the schedule."""
     v = find_venue(opponent)
     if not v:
+        from . import live  # lazy import: geocoding needs the network
+        v = live.resolve_unknown_venue(opponent) if opponent else None
+    if not v:
         return None
     return {"game_id": v["venue_id"], "venue_id": v["venue_id"], "opponent": v["opponent"], "venue": v["venue"],
             "venue_address": v["address"], "city": v["city"], "state": v["state"], "timezone": v["timezone"],
             "venue_lat": v["lat"], "venue_lon": v["lon"], "kickoff_local": v["default_kickoff"],
-            "source_url": v["source_url"]}
+            "source_url": v["source_url"], "geocoded": bool(v.get("geocoded"))}
 
 
 def travel_leg(from_id: str, to_id: str):

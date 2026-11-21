@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -23,7 +24,8 @@ log = logging.getLogger("live")
 CACHE = Path(__file__).resolve().parent.parent / "data" / "cache"
 ORS = "https://api.openrouteservice.org"
 SERP = "https://serpapi.com/search.json"
-OVERPASS = "https://overpass-api.de/api/interpreter"
+OVERPASS_MIRRORS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
+                    "https://overpass.private.coffee/api/interpreter"]
 BGSU = {"name": "Bowling Green State University, Bowling Green, OH 43403", "lat": 41.3784, "lon": -83.6366}
 UA = {"User-Agent": "FalconAway/1.0 (BGSU Hackathon 2026 student project)"}
 
@@ -148,10 +150,20 @@ FAST = ("burger", "sandwich", "chicken", "fast", "hot_dog", "donut", "coffee")
 def osm_restaurants(lat: float, lon: float, radius_m: int) -> list[dict]:
     q = (f'[out:json][timeout:25];(node["amenity"~"^(restaurant|fast_food)$"]["name"](around:{radius_m},{lat},{lon});'
          f'way["amenity"~"^(restaurant|fast_food)$"]["name"](around:{radius_m},{lat},{lon}););out center 80;')
-    r = httpx.post(OVERPASS, data={"data": q}, headers=UA, timeout=40)
-    r.raise_for_status()
+    last = None
+    for url in OVERPASS_MIRRORS:  # the public servers are often busy: try the next one
+        try:
+            r = httpx.post(url, data={"data": q}, headers=UA, timeout=60)
+            r.raise_for_status()
+            elements = r.json().get("elements", [])
+            break
+        except Exception as e:
+            last = e
+            log.warning("overpass %s failed: %s", url, e)
+    else:
+        raise RuntimeError(f"all OpenStreetMap servers failed ({last})")
     out = []
-    for el in r.json().get("elements", []):
+    for el in elements:
         t = el.get("tags", {})
         la, lo = el.get("lat") or el.get("center", {}).get("lat"), el.get("lon") or el.get("center", {}).get("lon")
         if not la:
@@ -304,3 +316,125 @@ def gather(game: dict, eff_date: date, n_people: int):
                 "price_date": today, "origin": "openstreetmap", "url": r["osm_url"], "lat": r["lat"], "lon": r["lon"],
             } for i, r in enumerate(rests_raw)]
     return live
+
+
+# ---------- opponents that are not in venues.csv ----------
+
+STATE_TZ = {
+    **dict.fromkeys("CT DE DC FL GA IN KY ME MD MA MI NH NJ NY NC OH PA RI SC VT VA WV".split(), "America/New_York"),
+    **dict.fromkeys("AL AR IL IA LA MN MS MO OK WI TX TN KS NE ND SD".split(), "America/Chicago"),
+    **dict.fromkeys("CO ID MT NM UT WY".split(), "America/Denver"), "AZ": "America/Phoenix",
+    **dict.fromkeys("CA NV OR WA".split(), "America/Los_Angeles"), "AK": "America/Anchorage", "HI": "Pacific/Honolulu",
+}
+
+
+def route_from_bgsu(lat: float, lon: float):
+    """Real road distance/time from BGSU (cached), or None when live data is off or the API fails."""
+    if not enabled() or not os.environ.get("ORS_API_KEY", "").strip():
+        return None
+    try:
+        data, _ = _cached_call("route_pt", {"to": f"{lat:.4f},{lon:.4f}"}, 24 * 30,
+                               lambda: ors_route(BGSU, {"lat": lat, "lon": lon}))
+        return data
+    except Exception as e:
+        log.warning("route check failed: %s", e)
+        return None
+
+
+def _norm(name: str) -> str:
+    n = re.sub(r"[^a-z0-9 ]", " ", (name or "").lower())
+    n = re.sub(r"\buniv\b", "university", n)
+    n = re.sub(r"^the ", "", re.sub(r"\s+", " ", n).strip())
+    return n
+
+
+def campus_candidates(opponent: str) -> list[str]:
+    """Names to try, most likely first. 'iowa university' -> exact text, then 'University of Iowa'."""
+    o = _norm(opponent)
+    m = re.match(r"^(.+?) university$", o) or re.match(r"^university of (.+)$", o)
+    core = m.group(1) if m else o
+    if re.search(r"\b(university|college|institute|tech|state)\b", core):
+        return [o]  # already a full school name, e.g. 'Ohio State University'
+    if m:
+        return list(dict.fromkeys([o, f"university of {core}", f"{core} university"]))
+    out = [f"{core} university", f"university of {core}", f"{core} college", f"{core} state university"]
+    return list(dict.fromkeys(out))  # keep order, drop duplicates
+
+
+def _title(cand: str) -> str:
+    small = {"of", "at", "the", "and"}
+    return " ".join(w if (i and w in small) else w.capitalize() for i, w in enumerate(cand.split()))
+
+
+def _wiki_campus(opponent: str, key: str):
+    """Main-campus coordinates from the school's Wikipedia article, then city/state by reverse geocoding.
+    The geocoder alone can return a satellite center (e.g. Upper Iowa's West Des Moines center instead of Fayette)."""
+    for cand in campus_candidates(opponent):
+        try:
+            r = httpx.get(f"https://en.wikipedia.org/api/rest_v1/page/summary/{_title(cand).replace(' ', '_')}",
+                          headers=UA, timeout=15, follow_redirects=True)
+            if r.status_code != 200:
+                continue
+            d = r.json()
+            desc = (d.get("description") or "").lower()
+            c = d.get("coordinates")
+            if d.get("type") != "standard" or not c or not any(w in desc for w in ("university", "college", "school")):
+                continue
+            rv = httpx.get(f"{ORS}/geocode/reverse", headers=UA, timeout=20,
+                           params={"api_key": key, "point.lat": c["lat"], "point.lon": c["lon"], "size": 1})
+            rv.raise_for_status()
+            feats = rv.json().get("features", [])
+            pr = feats[0]["properties"] if feats else {}
+            if pr.get("region_a") not in STATE_TZ:
+                continue
+            return {"label": d.get("title") or _title(cand), "city": pr.get("locality") or pr.get("county") or "",
+                    "state": pr["region_a"], "lat": c["lat"], "lon": c["lon"], "source": "wikipedia"}
+        except Exception as e:
+            log.warning("wikipedia lookup failed for %s: %s", cand, e)
+    return None
+
+
+def _best_campus(opponent: str, key: str):
+    """Ask the geocoder for each candidate name and keep only an exact name match (avoids 'Upper Iowa University')."""
+    for cand in campus_candidates(opponent):
+        r = httpx.get(f"{ORS}/geocode/search", headers=UA, timeout=20,
+                      params={"api_key": key, "text": cand, "size": 10, "boundary.country": "US"})
+        r.raise_for_status()
+        for f in r.json().get("features", []):
+            pr = f["properties"]
+            n = _norm(pr.get("name", ""))
+            if (n == cand or n.startswith(cand + " main campus")) and pr.get("region_a") in STATE_TZ:
+                return f
+    return None
+
+
+def resolve_unknown_venue(opponent: str):
+    """Locate an opponent's campus with OpenRouteService geocoding. Returns a venues.csv-like row or None."""
+    if not enabled() or not os.environ.get("ORS_API_KEY", "").strip():
+        return None
+    key = os.environ["ORS_API_KEY"].strip()
+
+    def fetch():
+        w = _wiki_campus(opponent, key)
+        if w:
+            return w
+        f = _best_campus(opponent, key)
+        if not f:
+            return None
+        pr = f["properties"]
+        lon, lat = f["geometry"]["coordinates"]
+        return {"label": pr.get("name") or pr.get("label"), "city": pr.get("locality") or pr.get("county") or "",
+                "state": pr.get("region_a") or "", "lat": lat, "lon": lon}
+    try:
+        g, _ = _cached_call("opponent3", {"q": opponent.lower().strip()}, 24 * 365, fetch)
+    except Exception as e:
+        log.warning("opponent geocode failed: %s", e)
+        return None
+    if not g or g["state"] not in STATE_TZ:
+        return None
+    return {"venue_id": "GEO-" + "".join(ch for ch in opponent.upper() if ch.isalnum())[:20], "opponent": opponent.strip().title(),
+            "venue": f"{g['label']} (campus, approximate)", "address": f"{g['label']}, {g['city']}, {g['state']}",
+            "city": g["city"], "state": g["state"], "timezone": STATE_TZ[g["state"]], "lat": str(g["lat"]), "lon": str(g["lon"]),
+            "default_kickoff": "19:00", "coords_source": "Wikipedia (main campus) + openrouteservice" if g.get("source") == "wikipedia" else "openrouteservice geocoding",
+            "source_url": f"https://en.wikipedia.org/wiki/{g['label'].replace(' ', '_')}" if g.get("source") == "wikipedia" else "",
+            "geocoded": True}

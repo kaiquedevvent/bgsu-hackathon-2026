@@ -209,3 +209,10 @@ details.more[open] { display: grid; gap: 6px; }
   .card { border: none; padding: 8px 0; }
   .map { display: none; }
 }
+
+.dest { margin: -4px 0 10px; }
+.dest .msg { margin-top: 0; }
+.bar i.failed { background: var(--bad); }
+.bar i.failed::after { display: none; }
+.steps li.skipped { opacity: .35; }
+.msg.error { border: 1px solid #f5c2bd; font-weight: 500; }

@@ -59,9 +59,9 @@ class TripRequest(BaseModel):
     @field_validator("earliest_departure")
     @classmethod
     def _iso(cls, v):
-        if v:
-            datetime.fromisoformat(v)  # raises ValueError on bad input
-        return v or None
+        if not v:
+            return None
+        return datetime.fromisoformat(v.replace(" ", "T")).strftime("%Y-%m-%dT%H:%M")  # drop seconds
 
     @field_validator("date")
     @classmethod
@@ -70,12 +70,25 @@ class TripRequest(BaseModel):
             date.fromisoformat(v)
         return v or None
 
+    @field_validator("opponent", mode="before")
+    @classmethod
+    def _opp(cls, v):
+        if v is None or not str(v).strip():
+            raise ValueError("Enter the opponent (for example Bradley or University of Iowa)")
+        return str(v).strip()
+
     @field_validator("kickoff_local")
     @classmethod
     def _kick(cls, v):
-        if v:
-            datetime.strptime(v, "%H:%M")
-        return v or None
+        """Accept 19:00, 19:00:00 or 7:00 PM; store HH:MM."""
+        if not v:
+            return None
+        for fmt in ("%H:%M", "%H:%M:%S", "%I:%M %p", "%I %p"):
+            try:
+                return datetime.strptime(v.strip().upper(), fmt).strftime("%H:%M")
+            except ValueError:
+                continue
+        raise ValueError("Kickoff time must look like 19:00")
 
 
 class PlanError(ValueError):
@@ -191,7 +204,8 @@ def resolve_game(req: TripRequest, overrides: dict | None = None, now: date | No
     s = effective_settings(overrides)
     game = datapack.venue_for(req.opponent)
     if not game:
-        raise PlanError(f"FalconAway does not know where '{req.opponent}' plays yet. Pick an opponent from the list.")
+        raise PlanError(f"FalconAway could not locate '{req.opponent}'. Check the spelling, or add ORS_API_KEY so new "
+                        "opponents can be found automatically.")
     if not req.date:
         raise PlanError("Enter the game date.")
     game = {**game, "game_id": f"{game['venue_id']}-{req.date}", "date": req.date, "venue_game_id": game["venue_id"]}
@@ -221,6 +235,10 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
     leg = live.get("route") or datapack.travel_leg("BGSU", game["venue_game_id"])
     if not leg:
         raise PlanError(f"No route to {game['venue']} yet. Add ORS_API_KEY to .env so FalconAway can map it.")
+    if float(leg["drive_min"]) > s["max_bus_drive_hours"] * 60:
+        raise PlanError(f"{game['venue']} is about {float(leg['distance_mi']):,.0f} miles away "
+                        f"({float(leg['drive_min']) / 60:.0f} h by road each way). That is too far for a charter bus. "
+                        "FalconAway plans bus trips only - flights are not supported yet.")
 
     home_tz = ZoneInfo(data["settings_raw"]["origin_location"]["timezone"])
     away_tz = ZoneInfo(game["timezone"])
@@ -242,6 +260,10 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
     latest_ok_departure = kickoff - timedelta(minutes=s["arrive_stadium_minutes_before_game"]) - drive
 
     trip_flags = [_policy("BGSU-PCARD-TEAM-TRAVEL"), _policy("BGSU-QUOTES-DOCUMENTATION")]
+    if game.get("geocoded"):
+        trip_flags.insert(0, _flag("warning", "NEW-OPPONENT",
+                                   f"{game['opponent']} is not in the venue list. Location found automatically "
+                                   f"({game['city']}, {game['state']}; time zone {game['timezone']} inferred from the state). Please confirm."))
     if game.get("kickoff_assumed"):
         trip_flags.insert(0, _flag("warning", "KICKOFF-ASSUMED",
                                    f"Kickoff time not given; using the usual {game['kickoff_local']} local kickoff at {game['venue']}. Confirm it."))
@@ -308,14 +330,23 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
             game_day_start = kickoff - timedelta(hours=s["game_day_bus_call_hours"])
             on_duty = max(drive_h + 0.5, (back_home - game_day_start).total_seconds() / 3600)
             driving = drive_h + 0.5
-        if on_duty > s["driver_max_on_duty_hours"] or driving > s["driver_max_driving_hours"]:
+        max_day = s.get("max_same_day_trip_hours", 24)
+        if nights == 0 and hours_out > max_day:
             feasible = False
-            relief = round(n_buses * s["relief_driver_cost_per_hour"] * on_duty)
-            flags.append(_flag("block", "DRIVER-HOURS",
-                               f"One driver would be on duty {on_duty:.1f}h and drive {driving:.1f}h "
-                               f"(limits {s['driver_max_on_duty_hours']}h / {s['driver_max_driving_hours']}h).",
-                               fix={"label": f"Add a relief driver{'s' if n_buses > 1 else ''}", "extra_cost_usd": relief,
-                                    "kind": "cost", "note": "Estimate - confirm with the charter vendor."}))
+            flags.append(_flag("block", "LONG-DAY",
+                               f"A same-day round trip keeps the team on the road about {hours_out:.0f}h "
+                               f"(limit {max_day}h). Not safe for players or drivers."))
+        elif on_duty > s["driver_max_on_duty_hours"] or driving > s["driver_max_driving_hours"]:
+            feasible = False
+            msg_hours = (f"One driver would be on duty {on_duty:.1f}h and drive {driving:.1f}h "
+                         f"(limits {s['driver_max_on_duty_hours']}h / {s['driver_max_driving_hours']}h).")
+            if driving <= 2 * s["driver_max_driving_hours"] and on_duty <= 2 * s["driver_max_on_duty_hours"]:
+                relief = round(n_buses * s["relief_driver_cost_per_hour"] * on_duty)
+                flags.append(_flag("block", "DRIVER-HOURS", msg_hours,
+                                   fix={"label": f"Add a relief driver{'s' if n_buses > 1 else ''}", "extra_cost_usd": relief,
+                                        "kind": "cost", "note": "Estimate - confirm with the charter vendor."}))
+            else:
+                flags.append(_flag("block", "DRIVER-HOURS", msg_hours + " Even two drivers could not cover it."))
 
         # 3) Hotel
         lodging, lodging_cost, rooms = None, 0.0, None
@@ -455,6 +486,23 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
             p["total_with_fix_usd"] = p["costs_usd"]["total"] + sum(f["fix"].get("extra_cost_usd", 0) for f in blocks)
     feasible_pkgs = [p for p in packages if p["feasible"]]
     if not feasible_pkgs:
+        # Long trips: if the only thing missing is a priced extra (a relief driver), include it instead of refusing.
+        for p in packages:
+            if p["fixable"] and all(x.get("kind") == "cost" for x in p["fixes"]):
+                extra = sum(x.get("extra_cost_usd", 0) for x in p["fixes"])
+                p["costs_usd"]["transport"] += extra
+                p["costs_usd"]["total"] += extra
+                p["metrics"]["total"] += extra
+                p["transport"]["relief_driver_usd"] = extra
+                p["flags"] = [f if f["level"] != "block" else
+                              {**f, "level": "warning", "fix": None,
+                               "message": f"{f['message']} Included: {f['fix']['label'].lower()} (+${f['fix']['extra_cost_usd']:,} estimate, confirm with the vendor)."}
+                              for f in p["flags"]]
+                if req.budget_cap_usd and p["costs_usd"]["total"] > req.budget_cap_usd and not any(f["code"] == "OVER-BUDGET" for f in p["flags"]):
+                    p["flags"].append(_flag("warning", "OVER-BUDGET", f"Over the budget cap by ${p['costs_usd']['total'] - req.budget_cap_usd:,.0f}."))
+                p.update(feasible=True, fixable=False, fixes=[], total_with_fix_usd=None)
+        feasible_pkgs = [p for p in packages if p["feasible"]]
+    if not feasible_pkgs:
         reasons = "; ".join(f"{p['name']}: " + " ".join(f["message"] for f in p["flags"] if f["level"] == "block")
                             + (" (fix: " + ", ".join(x["label"] for x in p.get("fixes", [])) + ")" if p.get("fixable") else "")
                             for p in packages)
@@ -544,3 +592,39 @@ def summary_for_model(result: dict) -> dict:
                 "total_with_fix_usd": p.get("total_with_fix_usd")} if not p["feasible"] else {}),
         } for p in result["packages"]],
     }
+
+
+def check_destination(opponent: str) -> dict:
+    """Where is this opponent and is it reachable by bus? Used on the review screen before planning."""
+    s = datapack.load()["settings"]
+    g = datapack.venue_for(opponent) if opponent and opponent.strip() else None
+    if not g:
+        return {"ok": False, "found": False,
+                "message": f"Could not locate '{opponent}'. Check the spelling (e.g. 'Iowa' or 'University of Iowa')."}
+    leg = datapack.travel_leg("BGSU", g["venue_id"])
+    if leg:
+        miles, minutes, est = float(leg["distance_mi"]), float(leg["drive_min"]), leg["source"] == "estimate_pending_api"
+    elif g.get("venue_lat"):
+        from .live import BGSU, _haversine_mi, route_from_bgsu
+        lat, lon = float(g["venue_lat"]), float(g["venue_lon"])
+        r = route_from_bgsu(lat, lon)  # same road data the planner uses, so the numbers match
+        if r:
+            miles, minutes, est = float(r["distance_mi"]), float(r["drive_min"]), False
+        else:
+            miles = _haversine_mi(BGSU, {"lat": lat, "lon": lon}) * 1.2
+            minutes, est = miles / 55 * 60, True
+    else:
+        miles = minutes = None
+        est = True
+    out = {"found": True, "opponent": g["opponent"], "venue": g["venue"], "city": g["city"], "state": g["state"],
+           "timezone": g["timezone"], "geocoded": g.get("geocoded", False), "default_kickoff": g["kickoff_local"],
+           "distance_mi": round(miles) if miles else None, "drive_hours": round(minutes / 60, 1) if minutes else None,
+           "estimate": est}
+    if minutes and minutes > s["max_bus_drive_hours"] * 60:
+        out.update(ok=False, message=f"{g['city']}, {g['state']} is about {miles:,.0f} miles away (~{minutes / 60:.0f} h by road each way). "
+                                     "That is too far for a charter bus - FalconAway plans bus trips only.")
+    else:
+        out.update(ok=True, message=f"{g['venue']}, {g['city']}, {g['state']}"
+                   + (f" · ~{miles:,.0f} mi · ~{minutes / 60:.1f} h by road" if miles else "")
+                   + (" (located automatically - please confirm)" if g.get("geocoded") else ""))
+    return out

@@ -66,7 +66,7 @@ function go(step, push = true) {
     s.classList.toggle("clickable", state.visited.has(name) && name !== "planning" && i !== idx);
   });
   if (step === "compare") $("#stale-box").classList.toggle("hidden", !state.stale);
-  if (step === "approved" && state.map) setTimeout(() => state.map.invalidateSize(), 50);
+  if (step === "approved" && state.mapArgs) setTimeout(() => drawMap(...state.mapArgs), 80);  // needs a visible container
   if (push && step !== "planning") history.pushState({ step }, "", `#${step}`);
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -84,21 +84,19 @@ async function init() {
   $("#examples").innerHTML = EXAMPLES.map((e, i) => `<button class="chip" data-ex="${i}">Try: “${esc(e.slice(0, 50))}…”</button>`).join("");
   $$("[data-ex]").forEach((b) => b.addEventListener("click", () => { $("#free-text").value = EXAMPLES[b.dataset.ex]; }));
   const sel = $("#opponent");
-  for (const v of meta.venues) {
-    const o = document.createElement("option");
-    o.value = v.opponent; o.textContent = `${v.opponent} · ${v.venue} (${v.city}, ${v.state})`;
-    sel.appendChild(o);
-  }
+  $("#venue-list").innerHTML = meta.venues.map((v) => `<option value="${esc(v.opponent)}">${esc(v.venue)} (${esc(v.city)}, ${esc(v.state)})</option>`).join("");
+  sel.value = meta.venues[0]?.opponent || "";
   $("#game-date").min = meta.today;
   $("#game-date").value = addDays(meta.today, meta.min_lead_days).toISOString().slice(0, 10);
   $("#kickoff").value = meta.venues[0]?.default_kickoff || "19:00";
-  sel.addEventListener("change", () => { $("#kickoff").value = selectedVenue()?.default_kickoff || $("#kickoff").value; });
+  sel.addEventListener("input", () => { const v = selectedVenue(); if (v) $("#kickoff").value = v.default_kickoff; checkDestination(); });
   $("#game-date").addEventListener("change", updateSimulateBox);
   renderSettings(meta.settings);
   updateSimulateBox();
   // any change after planning marks the packages as stale
   $("#view-review").addEventListener("input", () => { if (state.plan) state.stale = requestKey() !== state.planKey; validateForm(); });
   $("#view-review").addEventListener("change", () => { if (state.plan) state.stale = requestKey() !== state.planKey; validateForm(); });
+  checkDestination();
   history.replaceState({ step: "request" }, "", "#request");
   go("request", false);
 }
@@ -121,7 +119,7 @@ function renderSettings(settings) {
 }
 
 // ---------- date rule + form validation ----------
-function selectedVenue() { return state.meta.venues.find((v) => v.opponent === $("#opponent").value); }
+function selectedVenue() { const o = $("#opponent").value.trim().toLowerCase(); return state.meta.venues.find((v) => v.opponent.toLowerCase() === o); }
 function updateSimulateBox() {
   const d = $("#game-date").value; if (!d) { $("#simulate-box").classList.add("hidden"); return; }
   const minDate = addDays(state.meta.today, state.meta.min_lead_days), gameDate = new Date(d + "T12:00:00");
@@ -136,6 +134,8 @@ function updateSimulateBox() {
 }
 function validateForm() {
   const r = readRequest(), errs = [];
+  if (!r.opponent || !r.opponent.trim()) errs.push("Enter the opponent.");
+  const destBad = state.destOk === false;
   if (!r.date) errs.push("Enter the game date.");
   if (!r.players) errs.push("Enter the number of players.");
   if (r.date && r.earliest_departure) {
@@ -143,8 +143,27 @@ function validateForm() {
     if (r.earliest_departure >= kick) errs.push("The earliest departure must be before the game. The team cannot leave after kickoff.");
   }
   $("#form-errors").innerHTML = errs.map((e) => `<div class="msg error">${esc(e)}</div>`).join("");
-  $("#btn-plan").disabled = errs.length > 0;
-  return errs.length === 0;
+  $("#btn-plan").disabled = errs.length > 0 || destBad;
+  return errs.length === 0 && !destBad;
+}
+
+// ---------- destination check (before planning) ----------
+let destTimer = null;
+function checkDestination() {
+  clearTimeout(destTimer);
+  const opp = $("#opponent").value.trim();
+  const box = $("#dest-check");
+  if (!opp) { state.destOk = null; box.innerHTML = ""; validateForm(); return; }
+  box.innerHTML = `<span class="muted">Locating ${esc(opp)}…</span>`;
+  destTimer = setTimeout(async () => {
+    try {
+      const d = await api(`/api/destination?opponent=${encodeURIComponent(opp)}`);
+      if ($("#opponent").value.trim() !== opp) return;  // user kept typing
+      state.destOk = d.ok;
+      box.innerHTML = d.ok ? `<div class="msg ok">📍 ${esc(d.message)}</div>` : `<div class="msg error">✕ ${esc(d.message)}</div>`;
+    } catch (e) { state.destOk = null; box.innerHTML = ""; }
+    validateForm();
+  }, 500);
 }
 
 // ---------- form ----------
@@ -184,7 +203,7 @@ function fillForm(req) {
   form.earliest_departure.value = req.earliest_departure || "";
   form.breakfast_included.checked = !!req.preferences?.breakfast_included;
   form.preferred_cuisines.value = (req.preferences?.preferred_cuisines || []).join(", ");
-  updateSimulateBox(); validateForm();
+  updateSimulateBox(); validateForm(); checkDestination();
 }
 
 // ---------- 1 → 2: read the request ----------
@@ -196,6 +215,7 @@ $("#btn-parse").addEventListener("click", async (e) => {
     fillForm(r.request);
     const rm = $("#review-msgs"); rm.innerHTML = "";
     msg(rm, "ok", "Filled from your text by the AI. Please check every field.");
+    (r.errors || []).forEach((m) => msg(rm, "error", m));
     r.missing.forEach((m) => msg(rm, "warn", `Not stated in your text: ${m}`));
     r.warnings.forEach((w) => msg(rm, "warn", w));
     go("review");
@@ -206,7 +226,7 @@ $("#btn-manual").addEventListener("click", () => { $("#review-msgs").innerHTML =
 // ---------- 2 → 3 → 4: plan with live progress ----------
 async function* streamEvents(path, body) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok || !res.body) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Error ${res.status}`); }
+  if (!res.ok || !res.body) { const d = await res.json().catch(() => ({})); throw new Error(d.error || d.detail?.[0]?.msg || `Error ${res.status}`); }
   const reader = res.body.getReader(), dec = new TextDecoder();
   let buf = "";
   for (;;) {
@@ -231,7 +251,7 @@ async function runPlanning() {
   $("#planning-title").textContent = "Planning your trip…";
   const ids = state.meta.live.enabled ? ["validate", "route", "hotels", "restaurants", "times", "pricing"] : ["validate", "pricing"];
   $("#plan-steps").innerHTML = ids.map((id) => `<li class="pending" id="step-${id}" style="opacity:.45"><span class="ic"></span><span class="txt"><b>${STEP_LABELS[id]}</b><small>Waiting…</small></span></li>`).join("");
-  const bar = $("#plan-bar"); bar.style.width = "4%";
+  const bar = $("#plan-bar"); bar.classList.remove("failed"); bar.style.width = "4%";
   const stop = rotate($("#plan-phrase"), PHRASES.plan, 1500);
   const finished = new Set();
   let result = null;
@@ -255,7 +275,11 @@ async function runPlanning() {
     $("#recommendation").innerHTML = "";
     renderPlan(); go("compare");
   } catch (err) {
+    stop();
     $("#planning-title").textContent = "We couldn't plan this trip";
+    $("#plan-phrase").textContent = "";
+    bar.classList.add("failed"); bar.style.width = "100%";
+    $$("#plan-steps li.pending, #plan-steps li.running").forEach((li) => { li.className = "skipped"; li.querySelector("small").textContent = "Stopped"; });
     msg($("#planning-msgs"), "error", err.message);
     $("#planning-msgs").insertAdjacentHTML("beforeend", `<div class="row"><button class="link" id="back-review">← Back to the details</button></div>`);
     $("#back-review").addEventListener("click", () => go("review"));
@@ -428,13 +452,13 @@ function renderTripPlan(r) {
   $("#btn-print").addEventListener("click", () => window.print());
   $("#btn-ics").addEventListener("click", downloadIcs);
   $("#btn-copy").addEventListener("click", () => navigator.clipboard?.writeText(state.memoText || ""));
-  drawMap(V, L, R, g);
+  state.mapArgs = [V, L, R, g];
 }
 
 function drawMap(V, L, R, g) {
   const el = $("#map");
   if (!window.L || !V) { el.innerHTML = `<p class="muted">Map unavailable (no coordinates or no internet).</p>`; el.classList.add("nomap"); return; }
-  if (state.map) { state.map.remove(); state.map = null; }
+  if (state.map) { try { state.map.remove(); } catch (e) { /* container already replaced */ } state.map = null; }
   const m = window.L.map(el, { scrollWheelZoom: false });
   window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(m);
   const pts = [];

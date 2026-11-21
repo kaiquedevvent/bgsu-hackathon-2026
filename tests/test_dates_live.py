@@ -89,3 +89,72 @@ def test_stream_endpoint_emits_steps_then_result():
     with c.stream("POST", "/api/plan/stream", json={"request": REQ}) as r:
         lines = [json.loads(l) for l in r.iter_lines() if l]
     assert lines[0]["id"] == "validate" and lines[-1]["type"] == "result"
+
+
+def test_unknown_opponent_is_geocoded_with_state_time_zone(monkeypatch, tmp_path):
+    monkeypatch.setattr(live, "CACHE", tmp_path)
+    monkeypatch.setenv("LIVE_DATA", "1")
+    monkeypatch.setenv("ORS_API_KEY", "k")
+    monkeypatch.setattr(live, "_cached_call", lambda kind, key, ttl, fn: (
+        {"label": "Stanford University", "city": "Stanford", "state": "CA", "lat": 37.43, "lon": -122.17}, "live"))
+    v = live.resolve_unknown_venue("stanford")
+    assert v["timezone"] == "America/Los_Angeles" and v["geocoded"]
+    from app import datapack
+    g = datapack.venue_for("Stanford")
+    assert g["state"] == "CA" and g["geocoded"]
+
+
+def test_campus_candidates_prefer_exact_school_names():
+    from app.live import campus_candidates
+    c = campus_candidates("iowa university")
+    assert c[0] == "iowa university" and "university of iowa" in c
+    assert campus_candidates("Stanford")[:2] == ["stanford university", "university of stanford"]
+    assert campus_candidates("Ohio State University") == ["ohio state university"]
+
+
+def test_best_campus_skips_partial_matches(monkeypatch):
+    from app import live
+
+    class R:
+        def __init__(self, feats): self.feats = feats
+        def raise_for_status(self): pass
+        def json(self): return {"features": self.feats}
+
+    def feat(name, region="IA"):
+        return {"properties": {"name": name, "region_a": region}, "geometry": {"coordinates": [-91.5, 41.6]}}
+
+    def fake_get(url, headers=None, timeout=None, params=None):
+        if params["text"] == "university of iowa":
+            return R([feat("University of Iowa")])
+        return R([feat("Upper Iowa University")])
+    monkeypatch.setattr(live.httpx, "get", fake_get)
+    f = live._best_campus("iowa university", "k")
+    assert f["properties"]["name"] == "University of Iowa"
+
+
+def test_missing_opponent_is_a_readable_error():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    r = TestClient(app).post("/api/plan/stream", json={"request": {"opponent": None, "date": "2026-12-04", "players": 26}, "settings": {}})
+    assert r.status_code == 400 and "Enter the opponent" in r.json()["error"]
+
+
+def test_wikipedia_main_campus_beats_satellite_center(monkeypatch):
+    from app import live
+
+    class R:
+        def __init__(self, code, body): self.status_code, self.body = code, body
+        def raise_for_status(self): pass
+        def json(self): return self.body
+
+    def fake_get(url, headers=None, timeout=None, params=None, follow_redirects=False):
+        if "wikipedia" in url:
+            if url.endswith("/Upper_Iowa_University"):
+                return R(200, {"type": "standard", "title": "Upper Iowa University",
+                               "description": "Private university in Fayette, Iowa",
+                               "coordinates": {"lat": 42.842, "lon": -91.802}})
+            return R(404, {})
+        return R(200, {"features": [{"properties": {"locality": "Fayette", "region_a": "IA"}}]})
+    monkeypatch.setattr(live.httpx, "get", fake_get)
+    g = live._wiki_campus("Upper Iowa University", "k")
+    assert g["city"] == "Fayette" and g["state"] == "IA" and g["source"] == "wikipedia"

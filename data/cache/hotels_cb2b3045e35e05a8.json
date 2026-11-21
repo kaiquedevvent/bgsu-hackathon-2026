@@ -1,0 +1,172 @@
+{
+ "ts": 1795251153.105361,
+ "fetched_at": "2026-11-21 08:52 UTC",
+ "key": {
+  "q": "hotels near Upper Iowa University, West Des Moines, IA",
+  "in": "2026-12-29"
+ },
+ "data": [
+  {
+   "name": "Country Inn & Suites by Radisson, Des Moines West, IA",
+   "price": 77.0,
+   "lat": 41.6028279,
+   "lon": -93.78078819999999,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.choicehotels.com/iowa/clive/country-inn-suites-hotels/ia338?mc=llgoxxpx"
+  },
+  {
+   "name": "Hilton Garden Inn West Des Moines",
+   "price": 101.0,
+   "lat": 41.5674444,
+   "lon": -93.7971094,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.hilton.com/en/hotels/dsmwhgi-hilton-garden-inn-west-des-moines/?SEO_id=GMB-AMER-GI-DSMWHGI"
+  },
+  {
+   "name": "Hampton Inn West Des Moines Lake Drive",
+   "price": 77.0,
+   "lat": 41.5931579,
+   "lon": -93.8042602,
+   "breakfast": true,
+   "rating": 4.4,
+   "url": "https://www.hilton.com/en/hotels/dsmwehx-hampton-west-des-moines-lake-drive/?SEO_id=GMB-AMER-HX-DSMWEHX"
+  },
+  {
+   "name": "Wildwood Lodge Clive",
+   "price": 90.0,
+   "lat": 41.602654199999996,
+   "lon": -93.7736726,
+   "breakfast": true,
+   "rating": 4.5,
+   "url": "https://thewildwoodlodge.com/clive/"
+  },
+  {
+   "name": "La Quinta Inn & Suites by Wyndham Des Moines West Clive",
+   "price": 69.0,
+   "lat": 41.602467100000005,
+   "lon": -93.779995,
+   "breakfast": true,
+   "rating": 4,
+   "url": "https://www.wyndhamhotels.com/laquinta/clive-iowa/la-quinta-des-moines-west-clive/overview?CID=LC:6ysy27krtpcrqev:53107&iata=00093796"
+  },
+  {
+   "name": "Courtyard by Marriott Des Moines West/Clive",
+   "price": 104.0,
+   "lat": 41.604151699999996,
+   "lon": -93.775137,
+   "breakfast": true,
+   "rating": 4.2,
+   "url": "https://www.marriott.com/en-us/hotels/dsmch-courtyard-des-moines-west-clive/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Sheraton West Des Moines Hotel",
+   "price": 106.0,
+   "lat": 41.5993661,
+   "lon": -93.7730151,
+   "breakfast": false,
+   "rating": 4.1,
+   "url": "https://www.marriott.com/en-us/hotels/dsmsi-sheraton-west-des-moines-hotel/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Best Western Plus Des Moines West Inn & Suites",
+   "price": 85.0,
+   "lat": 41.603387,
+   "lon": -93.77953199999999,
+   "breakfast": true,
+   "rating": 4.2,
+   "url": "https://www.bestwestern.com/en_US/book/hotel-rooms.16097.html?iata=00171880&ssob=BLBWI0004G&cid=BLBWI0004G:google:gmb:16097"
+  },
+  {
+   "name": "Hyatt Place West Des Moines/Jordan Creek",
+   "price": 103.0,
+   "lat": 41.5663043,
+   "lon": -93.7972448,
+   "breakfast": true,
+   "rating": 4.4,
+   "url": "https://www.hyatt.com/hyatt-place/en-US/dsmzw-hyatt-place-west-des-moines-jordan-creek?src=corp_lclb_google_seo_dsmzw&utm_source=google&utm_medium=organic&utm_campaign=lmr"
+  },
+  {
+   "name": "Holiday Inn Express & Suites West Des Moines - Jordan West by IHG",
+   "price": 102.0,
+   "lat": 41.5727286,
+   "lon": -93.8093835,
+   "breakfast": true,
+   "rating": 4.5,
+   "url": "https://www.ihg.com/holidayinnexpress/hotels/us/en/des-moines/dsmwd/hoteldetail?cm_mmc=GoogleMaps-_-EX-_-US-_-DSMWD"
+  },
+  {
+   "name": "SpringHill Suites by Marriott Des Moines West",
+   "price": 86.0,
+   "lat": 41.5876096,
+   "lon": -93.81005239999999,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.marriott.com/en-us/hotels/dsmsh-springhill-suites-des-moines-west/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Drury Inn & Suites West Des Moines",
+   "price": 98.0,
+   "lat": 41.559977499999995,
+   "lon": -93.7821651,
+   "breakfast": true,
+   "rating": 4.5,
+   "url": "https://www.druryhotels.com/locations/west-des-moines-ia/drury-inn-and-suites-west-des-moines?utm_campaign=gmb&utm_medium=organic&utm_source=local2"
+  },
+  {
+   "name": "Hilton Garden Inn Des Moines/Urbandale",
+   "price": 102.0,
+   "lat": 41.654561099999995,
+   "lon": -93.73752379999999,
+   "breakfast": true,
+   "rating": 4.4,
+   "url": "https://www.hilton.com/en/hotels/dsmuhgi-hilton-garden-inn-des-moines-urbandale/?SEO_id=GMB-AMER-GI-DSMUHGI"
+  },
+  {
+   "name": "Sleep Inn & Suites West Des Moines near Jordan Creek",
+   "price": 71.0,
+   "lat": 41.5574882,
+   "lon": -93.77480729999999,
+   "breakfast": true,
+   "rating": 4.4,
+   "url": "https://www.choicehotels.com/iowa/west-des-moines/sleep-inn-hotels/ia225?mc=llgoxxpx"
+  },
+  {
+   "name": "Days Inn by Wyndham West Des Moines / Clive",
+   "price": 50.0,
+   "lat": 41.6048713,
+   "lon": -93.7755171,
+   "breakfast": true,
+   "rating": 2.9,
+   "url": "https://www.wyndhamhotels.com/days-inn/clive-iowa/days-inn-west-des-moines-clive/overview?CID=LC:iqv0j1dklijly45:15449&iata=00093796"
+  },
+  {
+   "name": "Fairfield by Marriott Inn & Suites Des Moines West",
+   "price": 96.0,
+   "lat": 41.590423699999995,
+   "lon": -93.80707919999999,
+   "breakfast": true,
+   "rating": 4.2,
+   "url": "https://www.marriott.com/en-us/hotels/dsmwf-fairfield-inn-and-suites-des-moines-west/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Super 8 by Wyndham Clive IA",
+   "price": 57.0,
+   "lat": 41.6020421,
+   "lon": -93.77482359999999,
+   "breakfast": true,
+   "rating": 3.7,
+   "url": "https://www.wyndhamhotels.com/super-8/des-moines-iowa/super-8-clive-ia/overview?CID=LC:yytq4fvvehxh7se:31277&iata=00093796"
+  },
+  {
+   "name": "Staybridge Suites West Des Moines by IHG",
+   "price": 96.0,
+   "lat": 41.5946664,
+   "lon": -93.8039088,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.ihg.com/staybridge/hotels/us/en/des-moines/dsmsb/hoteldetail?cm_mmc=GoogleMaps-_-SB-_-US-_-DSMSB"
+  }
+ ]
+}

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FalconAway · Away-Game Travel Planner</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
 <header>
@@ -52,7 +52,8 @@
       <div id="review-msgs"></div>
       <form id="req-form" class="grid">
         <label>Opponent (away game at)
-          <select name="opponent" id="opponent"></select>
+          <input name="opponent" id="opponent" list="venue-list" placeholder="e.g. Bradley" autocomplete="off">
+          <datalist id="venue-list"></datalist>
         </label>
         <label>Game date <input name="date" id="game-date" type="date" required></label>
         <label>Kickoff (local time at the venue) <input name="kickoff_local" id="kickoff" type="time"></label>
@@ -67,6 +68,7 @@
         <label>Preferred cuisines for the team dinner <input name="preferred_cuisines" placeholder="e.g. Italian, Mexican"></label>
         <label class="check"><input name="breakfast_included" type="checkbox"> Hotel breakfast included</label>
       </form>
+      <div id="dest-check" class="dest"></div>
       <p class="return-note">↩ <b>Return:</b> right after the game, the same night. Longer stays are not planned yet.</p>
       <div id="form-errors"></div>
       <div class="simulate hidden" id="simulate-box">
@@ -134,8 +136,8 @@
   </section>
 </main>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="/static/vendor/leaflet/leaflet.js"></script>
 <footer>Costs are estimates. Synthetic roster · real BGSU policies and schedule · live prices where available. Team Two Neurons · BGSU Hackathon 2026.</footer>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=7"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app import aivana, main
 
 client = TestClient(main.app)
-REQ = {"opponent": "Bradley", "date": "2026-10-03", "kickoff_local": "19:00", "players": 26, "coaches": 3, "staff": 2, "earliest_departure": "2026-10-02T14:00"}
+REQ = {"opponent": "Bradley", "date": "2026-10-03", "kickoff_local": "19:00", "game_weekday_stated": "", "players": 26, "coaches": 3, "staff": 2, "earliest_departure": "2026-10-02T14:00"}
 
 
 def fake_structured(responses):
@@ -18,7 +18,7 @@ def fake_structured(responses):
 @pytest.fixture
 def ai(monkeypatch):
     def parse(_):
-        return {"opponent": "Bradley", "date": "2026-10-03", "kickoff_local": "19:00", "players": 26, "coaches": 3, "staff": 2,
+        return {"opponent": "Bradley", "date": "2026-10-03", "kickoff_local": "19:00", "game_weekday_stated": "", "players": 26, "coaches": 3, "staff": 2,
                 "earliest_departure": "2026-10-02T14:00", "budget_cap_usd": 0, "lodging_cap_per_night_usd": 0,
                 "no_fast_food": True, "preferred_cuisines": [], "breakfast_included": False, "missing": [], "not_supported": []}
 
@@ -82,7 +82,7 @@ def test_missing_key_is_clear(monkeypatch):
 
 def test_parse_keeps_user_date_and_reports_unsupported(monkeypatch):
     def parse(_):
-        return {"opponent": "Bradley", "date": "2026-11-30", "kickoff_local": "", "players": 26, "coaches": 3, "staff": 2,
+        return {"opponent": "Bradley", "date": "2026-11-30", "kickoff_local": "", "game_weekday_stated": "Saturday", "players": 26, "coaches": 3, "staff": 2,
                 "earliest_departure": "2026-11-27 14:00:00", "budget_cap_usd": 0, "lodging_cap_per_night_usd": 0,
                 "no_fast_food": True, "preferred_cuisines": [], "breakfast_included": False, "missing": [],
                 "not_supported": ["stay 9 days"]}
@@ -92,6 +92,7 @@ def test_parse_keeps_user_date_and_reports_unsupported(monkeypatch):
     assert r["request"]["date"] == "2026-11-30"  # never swapped for a schedule date
     assert r["request"]["earliest_departure"] == "2026-11-27T14:00"  # normalized for the form
     assert any("stay 9 days" in w for w in r["warnings"])
+    assert any("is a Monday" in w for w in r["warnings"])  # Nov 30 2026 is not a Saturday
 
 
 def test_memo_streams_text(monkeypatch):
@@ -100,3 +101,17 @@ def test_memo_streams_text(monkeypatch):
     assert r.status_code == 200 and "Nothing has been booked" in r.text
     bad = client.post("/api/memo", json={"request": REQ, "package_id": "A"})  # not feasible
     assert bad.status_code == 400
+
+
+def test_time_with_seconds_is_accepted_and_bad_input_is_readable():
+    ok = client.post("/api/plan", json={"request": {**REQ, "kickoff_local": "19:00:00"}})
+    assert ok.status_code == 200 and ok.json()["game"]["kickoff_local"] == "19:00"
+    bad = client.post("/api/plan", json={"request": {**REQ, "kickoff_local": "late"}})
+    assert bad.status_code == 400 and "kickoff" in bad.json()["error"].lower()
+
+
+def test_destination_check():
+    r = client.get("/api/destination", params={"opponent": "Bradley"}).json()
+    assert r["ok"] and r["distance_mi"] == 393
+    r = client.get("/api/destination", params={"opponent": "Nowhere Tech"}).json()  # live off in tests
+    assert not r["ok"] and not r["found"]

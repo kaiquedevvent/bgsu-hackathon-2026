@@ -51,9 +51,11 @@ def test_group_dinner_replaces_per_diem_in_package_c():
     assert any(f["code"] == "BGSU-GROUP-MEAL-NO-PER-DIEM" for f in c["flags"])
 
 
-def test_when_nothing_works_the_app_refuses_and_explains_the_fixes():
-    with pytest.raises(PlanError, match="Raise the lodging cap"):
-        plan(req(lodging_cap_per_night_usd=50))
+def test_low_lodging_cap_keeps_a_workable_same_day_option_and_greys_the_rest():
+    r = by_id(plan(req(lodging_cap_per_night_usd=50)))
+    assert r["A"]["feasible"] and r["A"]["transport"]["relief_driver_usd"] > 0
+    for k in ("B", "C"):
+        assert not r[k]["feasible"] and r[k]["fixes"][0]["label"].startswith("Raise the lodging cap")
 
 
 def test_departure_after_the_game_is_rejected():
@@ -114,3 +116,32 @@ def test_any_future_date_keeps_the_users_date_and_flags_assumed_kickoff():
 def test_missing_date_is_a_clear_error():
     with pytest.raises(PlanError, match="date"):
         plan(req(date=None))
+
+
+def test_too_far_for_a_bus(monkeypatch):
+    from app import datapack
+    far = {"from_id": "BGSU", "to_id": "BRADLEY", "distance_mi": "2400", "drive_min": "2160", "source": "test"}
+    monkeypatch.setattr(datapack, "travel_leg", lambda a, b: far)
+    with pytest.raises(PlanError, match="too far for a charter bus"):
+        plan(req())
+
+
+def test_unknown_opponent_without_geocoding_is_a_clear_error():
+    with pytest.raises(PlanError, match="could not locate"):
+        plan(req(opponent="Stanford"))
+
+
+def test_far_trip_includes_relief_driver_instead_of_refusing(monkeypatch):
+    # Every package needs a relief driver -> include it (priced) rather than show "no package works".
+    from app import engine
+    real = engine.datapack.travel_leg
+    monkeypatch.setattr(engine.datapack, "travel_leg",
+                        lambda a, b: {**real(a, b), "distance_mi": "580", "drive_min": "582"} if real(a, b) else None)
+    r = plan(req())
+    ids = [p["id"] for p in r["packages"]]
+    assert "A" not in ids and any(x["id"] == "A" for x in r["ruled_out"])  # same-day ~28h day is ruled out
+    for p in r["packages"]:
+        assert p["feasible"] and p["transport"]["relief_driver_usd"] > 0
+        assert any(f["code"] == "DRIVER-HOURS" and "Included" in f["message"] for f in p["flags"])
+        c = p["costs_usd"]
+        assert abs(c["transport"] + c["lodging"] + c["meals"] - c["total"]) <= 2
