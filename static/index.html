@@ -4,19 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FalconAway · Away-Game Travel Planner</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/img/favicon-64.png">
+  <link rel="apple-touch-icon" href="/static/img/logo-128.png">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
 <header>
   <div class="brand">
-    <span class="logo">FA</span>
+    <img class="logo" src="/static/img/mark-128.png" alt="FalconAway logo" width="56" height="56">
     <div>
       <h1>FalconAway</h1>
       <p>Away-game travel planner for BGSU teams</p>
     </div>
   </div>
-  <div class="status" id="status"></div>
+  <div class="head-right"><button class="trips-btn" id="btn-trips" type="button">🗓 Trips</button><div class="status" id="status"></div></div>
 </header>
 
 <nav class="stepper" id="stepper">
@@ -44,7 +47,12 @@
         <div class="choice">
           <h3>✏️ Fill in a form</h3>
           <p class="muted">Already know the details? Enter them like a flight search: opponent, date, players, coaches, staff and the earliest departure.</p>
-          <ul class="formlist"><li>Opponent and game date</li><li>Who travels</li><li>Earliest departure</li><li>Optional: budget, hotel cap, dinner cuisine</li></ul>
+          <div class="ghost" aria-hidden="true">
+            <span>Opponent</span><span>Game date</span>
+            <span>Players</span><span>Coaches · Staff</span>
+            <span class="wide">Earliest departure</span>
+            <span class="wide opt">Optional: budget, hotel cap, dinner cuisine</span>
+          </div>
           <button id="btn-manual" class="big">Open the form →</button>
         </div>
       </div>
@@ -145,6 +153,16 @@
       </aside>
     </div>
     <button class="agent-fab" id="agent-fab" type="button">★ Ask Aivana</button>
+  </section>
+
+  <!-- Trips: saved plans and the season budget (outside the 5 steps) -->
+  <section class="view" id="view-trips">
+    <div class="card">
+      <div class="memo-head"><h2>Trips this season</h2><button class="primary" id="btn-new-trip" type="button">+ Plan a new trip</button></div>
+      <p class="muted">Every plan you choose is saved here. Nothing is booked. Enter the real costs after a trip to compare them with the estimate.</p>
+      <div id="season"></div>
+    </div>
+    <div id="trip-list"></div>
   </section>
 
   <!-- 5. Approved -->

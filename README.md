@@ -29,7 +29,7 @@ Open http://localhost:8000. The header shows which data sources are live.
 | Command | What it does |
 |---|---|
 | `python scripts/check_apis.py` | Checks every external API with your keys (uses 2 SerpApi searches) |
-| `pytest -q` | 68 tests; Aivana and the map APIs are mocked, so no key or network is needed. They also run on every push (GitHub Actions) |
+| `pytest -q` | 70 tests; Aivana and the map APIs are mocked, so no key or network is needed. They also run on every push (GitHub Actions) |
 | `python scripts/ai_accuracy.py` | AI accuracy test against the real Aivana API (~30k tokens), writes [`docs/ACCURACY.md`](docs/ACCURACY.md) |
 | `python scripts/validate_datapack.py` | Checks the data pack: schema, every price has a source and date, roster is synthetic |
 
@@ -56,6 +56,11 @@ Tip for a demo: run the demo trip once beforehand; live results are cached in `d
 5. **Trip plan**: map (hotel, team dinner, stadium), itinerary, **rooming list** (CSV for the hotel),
    next steps with a drafted quote email to the approved charter vendor and links to the BGSU policies,
    `.ics` calendar export, print/PDF, and a **streamed memo** for the approver with an automatic fact check.
+
+**Trips** (button in the header, outside the 5 steps): every chosen plan is saved (`data/trips.json`), grouped by
+month, against an editable **season travel budget**. Open a trip to see its plan and memo again (no new AI call), and
+after the trip enter the **actual costs** (bus, hotel, meals): the app shows the difference per category and the
+season total uses the actual cost where it exists.
 
 ## Aivana features used, and where
 
@@ -130,7 +135,7 @@ student travel registration; PCard for team travel; dated quotes as documentatio
 - **Level 1**: free-text or form request, structured parse, code-built packages with buses/rooms/meals/total,
   structured recommendation by option ID, costs from our own data.
 - **Level 2**: what-if chat that updates the request and recomputes; streamed trip memo with itinerary.
-- **Level 3**: rooming list; risk flags (late or tight arrival, driver hours, late return, 24 h+ day, over budget;
+- **Level 3**: all five options: rooming list; budget vs actual after the trip (Trips page); risk flags (late or tight arrival, driver hours, late return, 24 h+ day, over budget;
   meals are placed at least N hours before kickoff by rule);
   real driving distances from a public map service; exported itinerary (.ics, print/PDF); AI accuracy test.
 - Editable settings: seats per bus, players and staff per room, meal allowance (breakfast/lunch/dinner), arrival
@@ -152,7 +157,7 @@ years, 3 coaches, 2 staff. Schedule, venues, approved charter vendors and BGSU p
   restroom. A "restroom required over N hours" rule is the next thing we would add.
 - Driver-hour limits and per diem values are assumptions to confirm with BGSU and the vendor.
 - The fact check covers $, times, dates and counts, not every claim; that is why all numbers on screen come from code.
-- Approvals and token counters are kept in memory (demo); the public OpenStreetMap servers can be slow, so we use
+- Saved trips live in one local JSON file (single user, no database or sign-in); token counters are kept in memory; the public OpenStreetMap servers can be slow, so we use
   them only as a backup and never wait more than 25 s.
 - The accuracy test has 12 cases; more cases would give a tighter estimate.
 
@@ -162,7 +167,7 @@ Several things a production version would need already work here (live hotel pri
 date, quote emails, calendar export). Next, in order:
 
 1. **Next weeks**: restroom rule for long bus trips; official GSA per diem by city instead of default meal rates;
-   budget vs actual after the trip; stays longer than one night; more than one vehicle type per trip.
+   stays longer than one night; more than one vehicle type per trip.
 2. **Pilot with BGSU men's soccer**: real quotes from the BGSU-approved vendors replacing the benchmarks (the engine
    already takes rates as inputs); approval flow coach → athletics operations → finance using the memo;
    BGSU single sign-on and the real travel roster, with dietary needs visible only to staff who need them.
@@ -176,7 +181,7 @@ and the final invoice per trip; how often a plan is approved without being redon
 
 ```
 app/        main.py (API) · engine.py (packages, costs, rules) · ai.py (Aivana prompts and guards)
-            aivana.py (client: retries, streaming, usage) · whatif.py · factcheck.py · rooming.py · live.py · datapack.py
+            aivana.py (client: retries, streaming, usage) · whatif.py · factcheck.py · rooming.py · trips.py · live.py · datapack.py
 static/     index.html · app.js · style.css · vendor/leaflet
 data/       data pack (CSV/JSON), cache/, accuracy_report.json
 scripts/    check_apis.py · ai_accuracy.py · validate_datapack.py · fetch_travel_times.py

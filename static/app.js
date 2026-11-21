@@ -27,8 +27,10 @@ const STEP_LABELS = { validate: "Trip date", route: "Route to the stadium", hote
 
 // ---------- utilities ----------
 async function api(path, body) {
-  const res = await fetch(path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json" },
-                                  body: body ? JSON.stringify(body) : undefined });
+  let method = body ? "POST" : "GET";
+  if (body && body._method) { method = body._method; body = { ...body }; delete body._method; }
+  const send = body && Object.keys(body).length ? JSON.stringify(body) : undefined;
+  const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: send });
   const data = await res.json().catch(() => ({ error: "Unexpected server response." }));
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
@@ -576,7 +578,7 @@ async function choose(id, btn, acceptFix = false) {
     const r = await withLoader($("#busy"), PHRASES.choose, 1800, () => api("/api/approve", {
       request: state.request, settings: state.settings, package_id: id, accept_fix: acceptFix,
       recommended_id: state.rec?.recommendation.recommended_option_id || null }));
-    state.chosen = r; state.acceptFix = acceptFix;
+    state.chosen = r; state.acceptFix = acceptFix; state.savedActual = null;
     renderTripPlan(r);
     go("approved");
     streamMemo(id);
@@ -601,6 +603,85 @@ $("#email-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(`Subject: ${$("#email-subject").value}\n\n${$("#email-body").value}`); $("#email-copied").textContent = "Copied."; }
   catch (e) { $("#email-copied").textContent = "Copy failed; select the text and copy it."; }
 });
+// ---------- Trips: saved plans, season budget, budget vs actual ----------
+$("#btn-trips").addEventListener("click", openTrips);
+$("#btn-new-trip").addEventListener("click", () => { $("#free-text").value = ""; go("request"); });
+async function openTrips() {
+  try { renderTrips(await api("/api/trips")); go("trips"); } catch (e) { alert(e.message); }
+}
+function renderTrips(ov) {
+  const t = ov.totals, b = ov.season_budget_usd;
+  const pct = b ? Math.min(100, Math.round((t.expected / b) * 100)) : 0;
+  $("#season").innerHTML = `<div class="season">
+      <label>Season travel budget (USD) <input id="season-budget" type="number" min="0" step="500" value="${b ?? ""}" placeholder="e.g. 60000"></label>
+      <button id="btn-budget" type="button">Save budget</button>
+      <div class="kpis"><div><small>Trips</small><b>${t.count}</b></div><div><small>Planned (estimates)</small><b>${money(t.planned)}</b></div>
+        <div><small>Actual entered</small><b>${money(t.actual_entered)}</b></div>
+        <div><small>Remaining</small><b class="${t.remaining != null && t.remaining < 0 ? "neg" : ""}">${t.remaining != null ? money(t.remaining) : "set a budget"}</b></div></div>
+    </div>
+    ${b ? `<div class="budgetbar"><i class="${t.expected > b ? "over" : ""}" style="width:${pct}%"></i></div>
+      <small class="muted">${pct}% of the season budget used (actual cost where entered, otherwise the estimate).</small>` : ""}`;
+  $("#btn-budget").addEventListener("click", async () => {
+    const v = $("#season-budget").value; renderTrips(await api("/api/trips-budget", { season_budget_usd: v ? Number(v) : null, _method: "PUT" }));
+  });
+  if (!ov.trips.length) { $("#trip-list").innerHTML = `<div class="card muted">No trips yet. Plan one and press "Choose this plan" to save it here.</div>`; return; }
+  const months = {};
+  ov.trips.forEach((x) => { (months[x.game.date.slice(0, 7)] ||= []).push(x); });
+  $("#trip-list").innerHTML = Object.entries(months).map(([m, list]) => `<div class="month"><h3>${new Date(m + "-15T12:00:00").toLocaleDateString("en-US", { month: "long", year: "numeric" })}</h3>
+    ${list.map((x) => `<div class="tripcard"><div class="tdate"><b>${new Date(x.game.date + "T12:00:00").getDate()}</b><small>${new Date(x.game.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short" })}</small></div>
+      <div class="tmain"><b>at ${esc(x.game.opponent)}</b> <span class="muted">· ${esc(x.game.venue)}, ${esc(x.game.city)} ${esc(x.game.state)} · kickoff ${esc(x.game.kickoff_local)}</span>
+        <div class="muted">Package ${esc(x.package_id)} · ${esc(x.package_name)} · <span class="badge">${esc(x.status)}</span></div></div>
+      <div class="tmoney"><div>Estimate <b>${money(x.estimate.total)}</b></div>
+        ${x.actual ? `<div>Actual <b>${money(x.actual.total)}</b> <span class="${x.variance.total > 0 ? "up" : "down"}">${x.variance.total > 0 ? "+" : "−"}${money(Math.abs(x.variance.total))}</span></div>` : `<div class="muted">No actual cost yet</div>`}</div>
+      <div class="tact"><button class="primary" data-trip="${esc(x.id)}">Open</button><button class="link" data-del="${esc(x.id)}">Remove</button></div></div>`).join("")}</div>`).join("");
+  $$("[data-trip]").forEach((btn) => btn.addEventListener("click", () => openSavedTrip(btn.dataset.trip)));
+  $$("[data-del]").forEach((btn) => btn.addEventListener("click", async () => {
+    if (!confirm("Remove this trip from the list? Nothing was booked, so nothing else changes.")) return;
+    await api(`/api/trips/${btn.dataset.del}`, { _method: "DELETE" }); renderTrips(await api("/api/trips"));
+  }));
+}
+async function openSavedTrip(id) {
+  const t = await withLoader($("#busy"), ["Opening the saved trip…", "Drawing the map…"], 900, () => api(`/api/trips/${id}`));
+  Object.assign(state, { request: t.request, settings: t.settings, acceptFix: t.accept_fix, savedActual: t.actual });
+  state.chosen = { ...t.record, trip_id: t.id, travelers: t.travelers };
+  renderTripPlan(state.chosen);
+  state.visited.add("approved"); go("approved");
+  if (t.memo) { state.memoText = t.memo; $("#memo").innerHTML = mdToHtml(t.memo); checkMemo(t.record.package.id, t.memo); }
+  else streamMemo(t.record.package.id);
+}
+function actualCard(est) {
+  const rows = [["transport", "🚌 Bus"], ["lodging", "🏨 Hotel"], ["meals", "🍽 Meals"]];
+  return `<div class="card actual"><h3>After the trip: actual costs</h3>
+    <p class="muted">Enter what was really paid (invoices, PCard statement). The app compares it with the estimate.</p>
+    <table class="cmp actual-t"><tr><th>Category</th><th>Estimate</th><th>Actual (USD)</th><th>Difference</th></tr>
+      ${rows.map(([k, label]) => `<tr><td>${label}</td><td>${money(est[k])}</td><td><input type="number" min="0" step="1" data-act="${k}"></td><td data-diff="${k}">–</td></tr>`).join("")}
+      <tr class="tot"><td><b>Total</b></td><td><b>${money(est.total)}</b></td><td data-acttot>–</td><td data-diff="total">–</td></tr></table>
+    <div class="row tight"><button class="primary" id="btn-actual" type="button">Save actual costs</button><span class="muted" id="actual-msg"></span></div></div>`;
+}
+function bindActual(tid, est, saved) {
+  const show = (act, variance) => {
+    $$("[data-act]").forEach((i) => { if (act) i.value = act[i.dataset.act]; });
+    ["transport", "lodging", "meals", "total"].forEach((k) => {
+      const cell = $(`[data-diff=${k}]`), v = variance?.[k];
+      cell.className = v > 0 ? "up" : v < 0 ? "down" : "";
+      cell.textContent = v == null ? "–" : v === 0 ? "on estimate" : `${v > 0 ? "+" : "−"}${money(Math.abs(v))} ${v > 0 ? "over" : "under"}`;
+    });
+    $("[data-acttot]").innerHTML = act ? `<b>${money(act.total)}</b>` : "–";
+  };
+  if (saved) show(saved, Object.fromEntries(["transport", "lodging", "meals", "total"].map((k) => [k, Math.round(saved[k] - est[k])])));
+  $("#btn-actual").addEventListener("click", async () => {
+    const body = { _method: "PUT" };
+    for (const i of $$("[data-act]")) {
+      if (i.value === "") { $("#actual-msg").textContent = "Fill all three amounts (0 is fine)."; return; }
+      body[i.dataset.act] = Number(i.value);
+    }
+    try {
+      const r = await api(`/api/trips/${tid}/actual`, body);
+      show(r.actual, r.variance); state.savedActual = r.actual;
+      $("#actual-msg").textContent = `Saved. ${r.variance.total > 0 ? `${money(r.variance.total)} over` : r.variance.total < 0 ? `${money(-r.variance.total)} under` : "Exactly on"} the estimate.`;
+    } catch (e) { $("#actual-msg").textContent = e.message; }
+  });
+}
 function roomingCard(rooms) {
   if (!rooms || !rooms.length) return "";
   const kinds = { players: "Players", "coaches/staff": "Coaches & staff", driver: "Driver" };
@@ -622,6 +703,7 @@ function gmaps(lat, lon) { return `https://www.google.com/maps/search/?api=1&que
 function gdir(from, to) { return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from)}&destination=${encodeURIComponent(to)}&travelmode=driving`; }
 
 function renderTripPlan(r) {
+  const TRV = r.travelers || state.plan.travelers;
   const k = r.package, g = r.game, T = k.timeline, I = T.iso, L = k.lodging, R = k.group_restaurant, V = r.venue_coords;
   const cap = (w) => w[0].toUpperCase() + w.slice(1);
   const steps = [
@@ -633,11 +715,11 @@ function renderTripPlan(r) {
   ].sort((a, b) => (Date.parse(a[0]) - Date.parse(b[0])) || (a[1] - b[1]));
   state.itinerary = steps;
   const venueQ = `${g.venue}, ${g.city}, ${g.state}`;
-  const n = state.plan.travelers.total;
+  const n = TRV.total;
   state.drafts = {
     bus: { to: "", subject: `Charter quote request - BGSU men's soccer at ${g.opponent}, ${fmtDate(g.date)}`,
       note: `${k.transport.vendor} is on BGSU's contracted charter supplier list. Their email is on the BGSU Purchasing page.`,
-      body: `Hello,\n\nBGSU Athletics would like a quote for a charter trip:\n\n- Group: ${n} travelers (${state.plan.travelers.players} players, ${state.plan.travelers.coaches} coaches, ${state.plan.travelers.staff} staff) plus team equipment\n- Vehicle: ${k.transport.count} x ${k.transport.vehicle_type}${k.transport.relief_driver_usd ? " with a relief driver (long trip)" : ""}\n- From: BGSU, Bowling Green, OH\n- To: ${venueQ}\n- Depart: ${T.depart_home}\n- Return: leave ${T.leave_after_game}, back about ${T.return_home}\n${L ? `- Overnight: ${L.nights} night(s) at ${L.name}; please include the driver's room and meals\n` : ""}\nPlease send the total price, what is included, and the payment terms. We pay with a BGSU purchasing card.\n\nThank you,\nBGSU Athletics` },
+      body: `Hello,\n\nBGSU Athletics would like a quote for a charter trip:\n\n- Group: ${n} travelers (${TRV.players} players, ${TRV.coaches} coaches, ${TRV.staff} staff) plus team equipment\n- Vehicle: ${k.transport.count} x ${k.transport.vehicle_type}${k.transport.relief_driver_usd ? " with a relief driver (long trip)" : ""}\n- From: BGSU, Bowling Green, OH\n- To: ${venueQ}\n- Depart: ${T.depart_home}\n- Return: leave ${T.leave_after_game}, back about ${T.return_home}\n${L ? `- Overnight: ${L.nights} night(s) at ${L.name}; please include the driver's room and meals\n` : ""}\nPlease send the total price, what is included, and the payment terms. We pay with a BGSU purchasing card.\n\nThank you,\nBGSU Athletics` },
     ...(L ? { hotel: { to: "", subject: `Group rate request - ${L.rooms.total} rooms, ${T.arrive_city.split(",").slice(0, 2).join(",")}`,
       note: "Hotel group sales emails are usually on the hotel's website (\"Groups\" or \"Meetings\").",
       body: `Hello,\n\nBGSU Athletics (men's soccer) is looking for a group rate:\n\n- Check-in: ${T.arrive_city}\n- Nights: ${L.nights}\n- Rooms: ${L.rooms.total} (${L.rooms.players} for players, ${L.rooms.coaches_staff} for coaches and staff, ${L.rooms.drivers} for the bus driver)\n- Group: ${n} travelers; game at ${venueQ}\n${L.breakfast_included ? "- Breakfast included, please confirm\n" : ""}\nWe found a public rate of about $${Math.round(L.price_per_night_usd)} per night. Could you offer a group rate, and send the cancellation policy? We can send a rooming list.\n\nThank you,\nBGSU Athletics` } } : {}),
@@ -645,14 +727,15 @@ function renderTripPlan(r) {
   const todo = [
     [`Request a firm quote from ${k.transport.vendor} (BGSU-approved charter vendor)`, "email:bus", "Draft email"],
     ...(L ? [[`Ask ${L.name} for a group rate for ${L.rooms.total} rooms`, "email:hotel", "Draft email"]] : []),
-    ...(R ? [[`Confirm a table for ${state.plan.travelers.total} at ${R.name}`, R.url || "#", "Map / info"]] : []),
+    ...(R ? [[`Confirm a table for ${TRV.total} at ${R.name}`, R.url || "#", "Map / info"]] : []),
     ["Register the trip under the BGSU Student Travel Policy", "https://www.bgsu.edu/dean-of-students/student-travel-policy", "BGSU policy"],
     ["Pay with the BGSU purchasing card (PCard) and keep dated quotes", "https://www.bgsu.edu/policies/finance-administration/3341-6-38.html", "Purchasing policy"],
   ];
   $("#approved").innerHTML = `
-    <div class="notbooked">Plan selected · <b>nothing has been booked yet</b>. Use the steps below to request quotes and approval.</div>
+    <div class="notbooked">Plan selected · <b>nothing has been booked yet</b>. Use the steps below to request quotes and approval.
+      ${r.trip_id ? `<span class="saved">✓ Saved to <button class="link" data-open-trips>Trips</button></span>` : ""}</div>
     <div class="plan-head"><div><h2>${esc(k.id)} · ${esc(k.name)} — at ${esc(g.opponent)}, ${fmtDate(g.date)}</h2>
-      <p class="muted">${money(k.costs_usd.total)} estimated · ${state.plan.travelers.total} travelers · ${r.followed_ai === false ? "you chose a different package than the AI" : r.followed_ai ? "matches the AI recommendation" : "no AI recommendation requested"}${g.simulated ? " · simulated date" : ""}</p></div>
+      <p class="muted">${money(k.costs_usd.total)} estimated · ${TRV.total} travelers · ${r.followed_ai === false ? "you chose a different package than the AI" : r.followed_ai ? "matches the AI recommendation" : "no AI recommendation requested"}${g.simulated ? " · simulated date" : ""}</p></div>
       <div class="plan-actions"><button id="btn-ics">Add to calendar (.ics)</button><button id="btn-print">Print / PDF</button></div></div>
     <div class="plan-grid">
       <div class="card"><h3>Where</h3><div id="map" class="map"></div>
@@ -663,6 +746,7 @@ function renderTripPlan(r) {
     </div>
     ${roomingCard(r.rooming)}
     <div class="card"><h3>Next steps</h3><ul class="todo">${todo.map(([t, href, label], i) => `<li><label class="check"><input type="checkbox" id="todo-${i}"> ${esc(t)}</label>${href.startsWith("email:") ? `<button class="btnlink" data-email="${href.slice(6)}">${esc(label)}</button>` : href && href !== "#" ? `<a class="btnlink" target="_blank" rel="noopener" href="${esc(href)}">${esc(label)}</a>` : ""}</li>`).join("")}</ul></div>
+    ${r.trip_id ? actualCard(r.package.costs_usd) : ""}
     <div class="card memo"><div class="memo-head"><h3>Memo for the approver</h3><button id="btn-copy">Copy</button></div>
       <div id="memo" class="memo-body"><span class="muted">Writing the memo…</span></div></div>
     <p class="muted">${esc(r.disclaimer)}</p>
@@ -673,6 +757,8 @@ function renderTripPlan(r) {
   $("#btn-ics").addEventListener("click", downloadIcs);
   $$("[data-email]").forEach((b) => b.addEventListener("click", () => openEmail(state.drafts[b.dataset.email])));
   $("#btn-rooming-csv")?.addEventListener("click", () => downloadRoomingCsv(r));
+  $$("[data-open-trips]").forEach((b) => b.addEventListener("click", openTrips));
+  if (r.trip_id) bindActual(r.trip_id, r.package.costs_usd, state.savedActual || null);
   $("#btn-copy").addEventListener("click", () => navigator.clipboard?.writeText(state.memoText || ""));
   state.mapArgs = [V, L, R, g];
 }
@@ -732,7 +818,10 @@ async function streamMemo(id) {
       box.innerHTML = mdToHtml(text) + (err ? `<div class="msg error">${esc(err.trim())}</div>` : `<span class="caret"></span>`);
     }
     box.querySelector(".caret")?.remove();
-    if (!state.memoText.includes("[[ERROR]]")) await checkMemo(id, state.memoText);
+    if (!state.memoText.includes("[[ERROR]]")) {
+      await checkMemo(id, state.memoText);
+      if (state.chosen?.trip_id) api(`/api/trips/${state.chosen.trip_id}/memo`, { text: state.memoText, _method: "PUT" }).catch(() => {});
+    }
   } catch (err) { box.innerHTML = `<div class="msg error">${esc(err.message)}</div>`; }
 }
 // Fact guard: every $, time, date and count in the memo must match the planner's numbers.

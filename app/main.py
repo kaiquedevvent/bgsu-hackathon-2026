@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 load_dotenv()
 
-from . import ai, aivana, datapack, dates, factcheck, live, rooming, whatif  # noqa: E402  (load .env before reading the key)
+from . import ai, aivana, datapack, dates, factcheck, live, rooming, trips, whatif  # noqa: E402  (load .env before reading the key)
 from .engine import _travelers as engine_travelers  # noqa: E402
 from .engine import (DISCLAIMER, EDITABLE, PlanError, TripRequest, apply_cost_fixes, check_destination,  # noqa: E402
                      cost_fix_only, effective_settings, plan, resolve_game)
@@ -329,7 +329,64 @@ def approve(body: ApproveIn):
         "package": pkg,
         "followed_ai": body.recommended_id == body.package_id if body.recommended_id else None,
         "rooming": _rooming(body, pkg),
+        "travelers": result["travelers"],
         "disclaimer": DISCLAIMER,
     }
     APPROVALS.append(record)
+    record["trip_id"] = trips.save_choice(record, body.request.model_dump(), body.settings, body.accept_fix)
     return record
+
+
+# ---------- Trips: saved plans, season budget, budget vs actual ----------
+
+class MemoIn(BaseModel):
+    text: str = Field(max_length=12000)
+
+
+class ActualIn(BaseModel):
+    transport: float
+    lodging: float
+    meals: float
+
+
+class BudgetIn(BaseModel):
+    season_budget_usd: float | None = None
+
+
+@app.get("/api/trips")
+def trips_list():
+    return trips.overview()
+
+
+@app.get("/api/trips/{tid}")
+def trip_get(tid: str):
+    return trips.get(tid)
+
+
+@app.put("/api/trips/{tid}/memo")
+def trip_memo(tid: str, body: MemoIn):
+    trips.set_memo(tid, body.text)
+    return {"ok": True}
+
+
+@app.put("/api/trips/{tid}/actual")
+def trip_actual(tid: str, body: ActualIn):
+    return trips.set_actual(tid, body.model_dump())
+
+
+@app.delete("/api/trips/{tid}/actual")
+def trip_actual_clear(tid: str):
+    trips.clear_actual(tid)
+    return {"ok": True}
+
+
+@app.delete("/api/trips/{tid}")
+def trip_delete(tid: str):
+    trips.remove(tid)
+    return {"ok": True}
+
+
+@app.put("/api/trips-budget")
+def trips_budget(body: BudgetIn):
+    trips.set_budget(body.season_budget_usd)
+    return trips.overview()
