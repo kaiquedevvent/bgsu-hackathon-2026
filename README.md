@@ -1,70 +1,161 @@
 # FalconAway · Away-Game Travel Planner
 
-**Two Neurons | BGSU Hackathon 2026** — Project B, built on the Aivana API.
+**Team Two Neurons · 2026 BGSU Hackathon · Project B: Away-Game Travel Planner**, built on the Aivana MMI API.
 
-FalconAway helps BGSU athletics staff plan an away trip. It builds two or three complete travel
-packages (bus, hotel, meals) from a data pack, prices them in code, checks them against BGSU
-policies, and asks Aivana to recommend one and explain the tradeoffs. A person approves the final choice.
-
-Main demo trip: **men's soccer at Bradley (Shea Stadium, Peoria, IL), Sat Oct 3, 2026, 7:00 PM CT**.
-
-## How it works
-
-1. **Request** — free text or form (opponent, players, coaches, staff, departure constraint, caps, preferences).
-2. **Aivana call 1 (structured output)** — free text → JSON request. Guardrails flag numbers that do not
-   appear in the text and match the opponent to the schedule. The user reviews the form before anything is computed.
-3. **Date rule** — trips cannot be planned in the past. A past game can be *simulated* on the next equivalent
-   weekday so that prices are current (clearly labelled in the UI).
-4. **Live data** (`app/live.py`), each step streamed to the UI as it happens:
-   - Route BGSU → stadium: **OpenRouteService**
-   - Hotel prices for the night before the game: **SerpApi – Google Hotels**
-   - Restaurants near the stadium: **OpenStreetMap (Overpass)**, per-person prices estimated by type
-   - Drive times stadium → hotels/restaurants: **OpenRouteService matrix**
-   Every call is cached in `data/cache/`; if an API or key is missing the app uses the cache, then the data pack, and says so.
-5. **Python engine** (`app/engine.py`) — builds packages A (same day), B (balanced), C (comfort); counts
-   buses and rooms, places meals on the timeline, prices everything, checks driver hours and BGSU policies.
-6. **Aivana call 2 (structured output)** — reads only the computed summary and returns
-   `recommended_option_id` (restricted to feasible IDs by the schema) plus pros/cons per option ID.
-   Code checks every dollar amount the model mentions against the computed numbers.
-7. **Human approval** — staff approve any feasible package and get an itinerary and next steps.
-
-The model never supplies prices, distances or availability. **All costs are estimates.**
+FalconAway helps BGSU athletics staff plan an away trip in minutes instead of days. A coach writes the request
+the way they talk ("NCAA game at Marshall on Sunday at 1 PM, 26 players, can't leave before 10 AM Saturday").
+The app reads it with Aivana, then **its own code** builds two or three complete packages (buses, hotel rooms,
+meals, timeline), prices them with **live data**, checks them against **BGSU travel policies and driver-hour
+rules**, and Aivana recommends one and explains the tradeoffs. A person reviews every AI step and makes the
+final choice. **Nothing is booked, and all costs are estimates.**
 
 ## Run it
 
+Requires Python 3.10+.
+
 ```bash
 python -m venv .venv
-# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-copy .env.example .env               # macOS/Linux: cp .env.example .env
-# paste your live key (ai_live_...) into .env
-uvicorn app.main:app --reload
+# Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt          # or: uv pip install -r requirements.txt
+copy .env.example .env                   # macOS/Linux: cp .env.example .env
+# put your keys in .env (only AIVANA_API_KEY is needed for the AI steps)
+uvicorn app.main:app --reload            # or: uv run uvicorn app.main:app --reload
 ```
 
-Open http://localhost:8000. Without keys the app still works on the data pack; the header shows what is live.
+Open http://localhost:8000. The header shows which data sources are live.
 
-Check your keys: `python scripts/check_apis.py` (uses 1 SerpApi credit).
+| Command | What it does |
+|---|---|
+| `python scripts/check_apis.py` | Checks every external API with your keys (uses 2 SerpApi searches) |
+| `pytest -q` | 63 tests; Aivana and the map APIs are mocked, so no key or network is needed |
+| `python scripts/ai_accuracy.py` | AI accuracy test against the real Aivana API (~30k tokens), writes [`docs/ACCURACY.md`](docs/ACCURACY.md) |
+| `python scripts/validate_datapack.py` | Checks the data pack: schema, every price has a source and date, roster is synthetic |
 
-Tests (Aivana is mocked, no key needed): `pytest -q`
-Data pack check: `python scripts/validate_datapack.py`
+Without `SERPAPI_API_KEY` / `ORS_API_KEY` (or with `LIVE_DATA=0`) the app runs on the data pack and says so.
+Tip for a demo: run the demo trip once beforehand; live results are cached in `data/cache/`, so the second run is instant.
 
-## Aivana features used
+## The flow (5 steps in the UI)
 
-- Structured JSON output (`response_format` with JSON Schema) for request parsing and for the recommendation.
-- `effort: low` for parsing; `max_tokens` on every call; compact prompts (the data pack is never sent to the model).
-- Retries only on 429/502/504/network errors with Retry-After or 1-2-4-8 s backoff; friendly messages for 401/402/422.
-- Key only in the backend via `AIVANA_API_KEY` in `.env` (ignored by Git).
+1. **Request**: free text (two example buttons) or a form.
+2. **Review (human check)**: the AI fills the form; staff fix anything before a single number is computed.
+   Code flags numbers that are not in the text, a weekday that does not match the date, past dates, departures
+   after the game, and destinations that do not exist or are too far for a bus (shown in red, planning blocked).
+3. **Planning**: each real step is streamed to the screen as it happens: route, hotel prices, restaurants,
+   drive times, packages and BGSU rules.
+4. **Compare**: three packages, A same-day, B balanced, C comfort, with costs, rest before the game,
+   hotel distance and return time. Packages that fail a rule are shown greyed out with the fix and its cost
+   (for example "add a relief driver, about +$1,021"), or listed as ruled out. Beside them is the **Aivana agent**:
+   - "Recommend a package": structured recommendation restricted to feasible option IDs, pros and cons per ID.
+   - **What-if chat**: "what if 3 players stay home?", "4 per room", "we can't leave before 6 PM", "cap lodging at $120".
+     The AI turns the sentence into a structured change; **code** validates it, recomputes every package and shows
+     a before/after table, whether the AI pick changed, and an Undo button. It refuses to change the opponent or date
+     (that is a new trip) and explains when a change would make every package infeasible.
+   - Questions about the plan are answered only from the computed facts.
+5. **Trip plan**: map (hotel, team dinner, stadium), itinerary, **rooming list** (CSV for the hotel),
+   next steps with a drafted quote email to the approved charter vendor and links to the BGSU policies,
+   `.ics` calendar export, print/PDF, and a **streamed memo** for the approver with an automatic fact check.
+
+## Aivana features used, and where
+
+All calls go through the backend (`app/aivana.py`); the key is read from `AIVANA_API_KEY` and never reaches the browser.
+
+| Feature | Aivana endpoint | Where | Output |
+|---|---|---|---|
+| Parse a free-text request | `/v1/generate` · **structured output** (JSON Schema) | `ai.parse_request` | fields + `missing` + `not_supported`, then human review |
+| Recommend a package | `/v1/generate` · **structured output**, `recommended_option_id` is an enum of the feasible IDs only | `ai.recommend` | pick, headline, pros/cons per option ID, watch-outs |
+| What-if agent | `/v1/generate` · **multi-turn chat** (`messages` with system/user/assistant) + **structured output** | `ai.whatif_interpret` | intent + list of changes from a closed list of fields, which code validates and applies |
+| Trip memo | `/v1/generate:stream` · **streaming** (SSE relayed to the page) | `ai.memo_stream` | Markdown memo, then fact-checked |
+
+**Token use is kept in check**: the model never sees the data pack or the roster, only a compact JSON summary
+that code builds per call; `max_tokens` on every call and `effort: low` for parsing; the chat keeps the last
+8 turns; facts are rebuilt each turn instead of growing the history; no files and no web search.
+The agent panel shows the tokens used since the server started, per feature (`GET /api/usage`).
+
+## How we keep the AI honest
+
+- **Code does all the math**: buses, seats, rooms, meals, per diem, timeline, costs, differences between
+  packages, driver hours, policy checks, rooming. The model only reads, chooses among IDs and explains.
+- **Closed choices**: the recommendation schema only allows feasible option IDs; the what-if schema only allows
+  a fixed list of fields and operations, and code checks each value against the editable ranges.
+- **Money guard**: every dollar amount in the recommendation and in chat answers must be a value the app supplied
+  (totals, cost lines, `extra_vs_cheapest_usd`, per traveler); otherwise the user sees a warning.
+- **Memo fact check** (`app/factcheck.py`): after streaming, every $, clock time, date and counted quantity in the
+  memo is compared with the planner's numbers. Anything else is highlighted in the memo.
+- **Human review**: the parsed request is shown for review before any cost is computed; the final choice is always the user's.
+- **Errors are handled**: retries with backoff and `Retry-After` on 429/502/504/network errors; clear messages
+  for 401, 402 (empty token balance), 422; planning never needs the AI, so the form path works when Aivana is down.
+
+## Accuracy test (Level 3)
+
+`scripts/ai_accuracy.py` runs 12 synthetic free-text requests with an answer key (words for numbers, typos,
+relative dates such as "next Saturday", missing years, budget caps), plus 3 recommendation and memo scenarios,
+against the real API. Latest run (full table in [`docs/ACCURACY.md`](docs/ACCURACY.md)):
+
+| Measure | Result |
+|---|---|
+| Parse: fields correct | **100%** (12/12 requests fully correct) |
+| Recommendation picks a feasible package ID | 3/3 |
+| Dollar amounts invented by the AI in recommendations | **0** |
+| Memo figures ($, times, dates, counts) that match the planner | **56/56** |
+
+The first run found two real issues: a date without a year was placed a year late, and the model computed price
+differences on its own. We fixed both (prompt rule plus a code guard for the year; code now supplies the
+differences) and re-ran the test.
+
+## Live data and BGSU rules
+
+| What | Source | Fallback |
+|---|---|---|
+| Route and drive time BGSU → stadium | OpenRouteService directions | data pack, then straight-line estimate |
+| Hotel prices for the night before the game | SerpApi Google Hotels (hotels only, no rentals) | data pack (same city only) |
+| Restaurants near the stadium | SerpApi Google Maps (price range when shown); OpenStreetMap Overpass as backup | data pack placeholders |
+| Drive times stadium → hotels and restaurants | OpenRouteService matrix | straight-line estimate |
+| Opponents not in our list | Wikipedia main-campus coordinates + OpenRouteService geocoding | refused with a clear message |
+
+Every live answer is cached in `data/cache/` with its date. The UI labels each source as LIVE or ESTIMATE.
+
+BGSU-specific rules in `data/policies.json` and the engine: only **BGSU-contracted charter vendors**; the BGSU
+shuttle only within 50 miles; driver duty/driving limits with a priced relief driver; group meals replace per diem;
+student travel registration; PCard for team travel; dated quotes as documentation; no trips in the past
+(a past game can be simulated on the next equivalent date); same-day trips over 24 h are ruled out.
+
+## Brief coverage
+
+- **Level 1**: free-text or form request, structured parse, code-built packages with buses/rooms/meals/total,
+  structured recommendation by option ID, costs from our own data.
+- **Level 2**: what-if chat that updates the request and recomputes; streamed trip memo with itinerary.
+- **Level 3**: rooming list; risk flags (late or tight arrival, driver hours, late return, 24 h+ day, over budget;
+  meals are placed at least N hours before kickoff by rule);
+  real driving distances from a public map service; exported itinerary (.ics, print/PDF); AI accuracy test.
+- Editable settings: seats per bus, players and staff per room, meal allowance (breakfast/lunch/dinner), arrival
+  and meal gaps, hotel distance limit, bus rate multiplier. Every setting shows where its default comes from.
 
 ## Data
 
-See [`data/DATA.md`](data/DATA.md). Per the organizers' instruction at kickoff, each team built its own data pack.
-Roster is synthetic. Schedule, approved charter vendors and BGSU policies are real and linked. Bus and hotel
-prices are estimates labelled as such; restaurants are placeholders.
+See [`data/DATA.md`](data/DATA.md). The roster is **synthetic** (event rule): 26 players with positions and class
+years, 3 coaches, 2 staff. Schedule, venues, approved charter vendors and BGSU policies are real and linked.
 
 ## Known limits
 
-- Bus rates are benchmarks from a public university charter contract, not vendor quotes (charter companies have no public API).
-- Hotel prices are public Google Hotels rates, not negotiated group rates. Restaurant prices are estimated by type.
-- Driver hour limits and per diem values are assumptions to confirm.
-- One vehicle type per package; relief drivers are not priced.
-- Approvals are kept in memory (demo only).
+- **Costs are estimates.** Bus rates are benchmarks from a public university charter contract, not vendor quotes
+  (charter companies have no public API). Hotel prices are public Google rates, not group rates. Restaurant prices
+  come from Google's price range when shown, otherwise from an estimate by type.
+- Nothing is booked; the app prepares the quote request and the approval memo.
+- Return is always right after the game; longer stays are not planned yet. One vehicle type per package.
+- Driver-hour limits and per diem values are assumptions to confirm with BGSU and the vendor.
+- The fact check covers $, times, dates and counts, not every claim; that is why all numbers on screen come from code.
+- Approvals and token counters are kept in memory (demo); the public OpenStreetMap servers can be slow, so we use
+  them only as a backup and never wait more than 25 s.
+- The accuracy test has 12 cases; more cases would give a tighter estimate.
+
+## Project layout
+
+```
+app/        main.py (API) · engine.py (packages, costs, rules) · ai.py (Aivana prompts and guards)
+            aivana.py (client: retries, streaming, usage) · whatif.py · factcheck.py · rooming.py · live.py · datapack.py
+static/     index.html · app.js · style.css · vendor/leaflet
+data/       data pack (CSV/JSON), cache/, accuracy_report.json
+scripts/    check_apis.py · ai_accuracy.py · validate_datapack.py · fetch_travel_times.py
+tests/      pytest suite (AI and network mocked)
+docs/       ACCURACY.md
+```

@@ -19,7 +19,7 @@ const PHRASES = {
 };
 const EXAMPLES = [
   "Away game at Bradley on Saturday, Dec 5 at 7 PM. 26 players, 3 coaches and 2 staff. We can't leave before 2 PM on Friday.",
-  "Bradley trip on Dec 12, 23 players, 3 coaches, 2 staff, leave after 2pm Friday, keep hotels under $130 a night, Italian dinner if possible.",
+  "We won the conference! NCAA game at Marshall on Sunday, Nov 29 at 1 PM. 26 players, 3 coaches and 2 staff. We can't leave before 10 AM on Saturday, keep hotels under $150 a night.",
 ];
 const STEP_LABELS = { validate: "Trip date", route: "Route to the stadium", hotels: "Hotel prices",
                       restaurants: "Restaurants nearby", times: "Drive times", pricing: "Packages and BGSU rules" };
@@ -274,7 +274,7 @@ async function runPlanning() {
     Object.assign(state, { plan: result, rec: null, planKey: key, stale: false });
     state.whatif = { history: [], undo: [] };
     state.visited.delete("approved");
-    renderPlan(); agentGreeting(); go("compare");
+    renderPlan(); agentGreeting(); updateUsage(); go("compare");
   } catch (err) {
     stop();
     $("#planning-title").textContent = "We couldn't plan this trip";
@@ -442,6 +442,15 @@ function diffTable(rows) {
     return `<tr><td><b>${esc(r.id)}</b> · ${esc(r.name)}</td><td>${cell(r.before, r.status_before)}</td><td>${cell(r.after, r.status_after)}</td><td class="${cls}">${ch}</td></tr>`;
   }).join("")}</table>`;
 }
+async function updateUsage() {
+  try {
+    const u = await api("/api/usage"), t = u.total;
+    if (!t.calls) { $("#usage").textContent = ""; return; }
+    const parts = Object.entries(u.by_feature).map(([f, x]) => `${f}: ${x.calls} call${x.calls > 1 ? "s" : ""}, ${(x.input_tokens + x.output_tokens).toLocaleString()} tokens`);
+    $("#usage").innerHTML = `AI use since start: <b>${(t.input_tokens + t.output_tokens).toLocaleString()} tokens</b> in ${t.calls} calls`;
+    $("#usage").title = parts.join("\n");
+  } catch (e) { /* usage is informative only */ }
+}
 async function agentTurn(text, phrases, work) {
   const input = $("#whatif-input"), send = $("#whatif-send"), chips = $$("#whatif-chips .chip");
   input.value = ""; input.disabled = send.disabled = true; chips.forEach((b) => (b.disabled = true));
@@ -450,7 +459,7 @@ async function agentTurn(text, phrases, work) {
   const stop = rotate($("#whatif-phrase"), phrases, 1400);
   try { await work(() => { stop(); wait.remove(); }); }
   catch (err) { bubble("ai", esc(err.message), "err"); }
-  finally { stop(); wait.remove(); input.disabled = send.disabled = false; chips.forEach((b) => (b.disabled = false)); input.focus(); }
+  finally { stop(); wait.remove(); input.disabled = send.disabled = false; chips.forEach((b) => (b.disabled = false)); input.focus(); updateUsage(); }
 }
 const WHATIF_PHRASES = ["Reading your message…", "Checking it against the rules…", "Recalculating the packages…", "Comparing before and after…"];
 async function askWhatIf(text) {
@@ -511,6 +520,23 @@ async function choose(id, btn) {
   } catch (err) { bubble("ai", esc(err.message), "err"); $("#agent").classList.add("open"); } finally { btn.disabled = false; }
 }
 
+function roomingCard(rooms) {
+  if (!rooms || !rooms.length) return "";
+  const kinds = { players: "Players", "coaches/staff": "Coaches & staff", driver: "Driver" };
+  return `<div class="card rooming"><div class="memo-head"><h3>Rooming list <small class="muted">(${rooms.length} rooms)</small></h3>
+      <button id="btn-rooming-csv">Download CSV for the hotel</button></div>
+    <p class="muted">Assigned by the app: players by position, a senior with a freshman where possible; coaches and staff separate; one room per driver. Room counts match the cost estimate. Synthetic roster.</p>
+    <div class="rooms">${rooms.map((x) => `<div class="room ${x.kind === "players" ? "" : "staff"}"><b>Room ${x.room}</b><small>${kinds[x.kind] || esc(x.kind)}</small>
+      <ul>${x.occupants.map((o) => `<li>${esc(o)}</li>`).join("")}</ul></div>`).join("")}</div></div>`;
+}
+function downloadRoomingCsv(r) {
+  const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [["Room", "Type", "Guest"].join(",")];
+  r.rooming.forEach((x) => x.occupants.forEach((o) => lines.push([x.room, q(x.kind), q(o)].join(","))));
+  const blob = new Blob([lines.join("\r\n")], { type: "text/csv" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = `rooming-${r.game.opponent.toLowerCase().replace(/\W+/g, "-")}-${r.game.date}.csv`; a.click();
+}
 function gmaps(lat, lon) { return `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`; }
 function gdir(from, to) { return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from)}&destination=${encodeURIComponent(to)}&travelmode=driving`; }
 
@@ -547,6 +573,7 @@ function renderTripPlan(r) {
         ${V ? `<a target="_blank" rel="noopener" href="${gmaps(V.lat, V.lon)}">Stadium on Google Maps</a>` : ""}</div></div>
       <div class="card"><h3>Itinerary</h3><ul class="timeline">${steps.map(([, , t, d]) => `<li>${esc(d)}<small>${esc(t)}</small></li>`).join("")}</ul></div>
     </div>
+    ${roomingCard(r.rooming)}
     <div class="card"><h3>Next steps</h3><ul class="todo">${todo.map(([t, href, label], i) => `<li><label class="check"><input type="checkbox" id="todo-${i}"> ${esc(t)}</label>${href && href !== "#" ? `<a class="btnlink" target="_blank" rel="noopener" href="${esc(href)}">${esc(label)}</a>` : ""}</li>`).join("")}</ul></div>
     <div class="card memo"><div class="memo-head"><h3>Memo for the approver</h3><button id="btn-copy">Copy</button></div>
       <div id="memo" class="memo-body"><span class="muted">Writing the memo…</span></div></div>
@@ -556,6 +583,7 @@ function renderTripPlan(r) {
   $("#btn-new").addEventListener("click", () => { $("#free-text").value = ""; state.visited = new Set(["request"]); go("request"); });
   $("#btn-print").addEventListener("click", () => window.print());
   $("#btn-ics").addEventListener("click", downloadIcs);
+  $("#btn-rooming-csv")?.addEventListener("click", () => downloadRoomingCsv(r));
   $("#btn-copy").addEventListener("click", () => navigator.clipboard?.writeText(state.memoText || ""));
   state.mapArgs = [V, L, R, g];
 }
@@ -615,7 +643,22 @@ async function streamMemo(id) {
       box.innerHTML = mdToHtml(text) + (err ? `<div class="msg error">${esc(err.trim())}</div>` : `<span class="caret"></span>`);
     }
     box.querySelector(".caret")?.remove();
+    if (!state.memoText.includes("[[ERROR]]")) await checkMemo(id, state.memoText);
   } catch (err) { box.innerHTML = `<div class="msg error">${esc(err.message)}</div>`; }
+}
+// Fact guard: every $, time, date and count in the memo must match the planner's numbers.
+async function checkMemo(id, text) {
+  const box = $("#memo");
+  try {
+    const r = await api("/api/memo/check", { request: state.request, settings: state.settings, package_id: id, text });
+    let marked = text;
+    for (const u of r.unverified) marked = marked.split(u).join(`\u27e6${u}\u27e7`);
+    let html = mdToHtml(marked).replace(/\u27e6(.*?)\u27e7/g, '<mark class="unverified" title="Not one of the planner\'s numbers - check it">$1</mark>');
+    const banner = r.unverified.length
+      ? `<div class="factcheck warn">⚠ Fact check: ${r.unverified.length} of ${r.checked} figures in this memo do not match the planner (highlighted). Trust the cost table and timeline.</div>`
+      : `<div class="factcheck ok">✓ Fact check: all ${r.checked} figures in this memo ($, times, dates, counts) match the planner's numbers.</div>`;
+    box.innerHTML = banner + html;
+  } catch (e) { /* the memo is still shown; the check is an extra */ }
 }
 
 init().catch((e) => document.body.insertAdjacentHTML("afterbegin", `<div class="msg error">${esc(e.message)}</div>`));

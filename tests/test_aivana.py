@@ -41,3 +41,21 @@ def test_gives_up_after_attempts():
     with pytest.raises(aivana.AivanaError):
         aivana.generate({"prompt": "hi"}, client=c)
     assert len(calls) == 4
+
+
+def test_multi_turn_uses_messages_and_counts_tokens(monkeypatch):
+    from app import aivana
+    sent = {}
+
+    def fake_generate(body, **kw):
+        sent.update(body=body, feature=kw.get("feature"))
+        aivana._count(kw.get("feature"), {"input_tokens": 100, "output_tokens": 20, "credits": 0.00012})
+        return {"structured": {"ok": True}, "usage": {}, "request_id": "r"}
+    monkeypatch.setattr(aivana, "generate", fake_generate)
+    monkeypatch.setattr(aivana, "USAGE", {})
+    aivana.structured("", "sys", {"type": "object"}, messages=[{"role": "user", "content": "hi"},
+                                                                 {"role": "assistant", "content": "hello"},
+                                                                 {"role": "user", "content": "4 per room?"}], feature="chat")
+    b = sent["body"]
+    assert "prompt" not in b and [m["role"] for m in b["messages"]] == ["system", "user", "assistant", "user"]
+    assert aivana.usage_summary()["total"]["input_tokens"] == 100 and sent["feature"] == "chat"

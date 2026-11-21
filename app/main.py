@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 load_dotenv()
 
-from . import ai, aivana, datapack, dates, live, whatif  # noqa: E402  (load .env before reading the key)
+from . import ai, aivana, datapack, dates, factcheck, live, rooming, whatif  # noqa: E402  (load .env before reading the key)
+from .engine import _travelers as engine_travelers  # noqa: E402
 from .engine import DISCLAIMER, EDITABLE, PlanError, TripRequest, check_destination, effective_settings, plan, resolve_game  # noqa: E402
 
 log = logging.getLogger("falconaway")
@@ -108,6 +109,12 @@ def meta():
         "settings": {k: {"value": raw[k]["value"], "origin": raw[k]["origin"], "range": EDITABLE.get(k)}
                      for k in list(EDITABLE) + ["meal_per_diem_usd"]},
     }
+
+
+@app.get("/api/usage")
+def usage():
+    """Aivana token use since the server started, per feature."""
+    return aivana.usage_summary()
 
 
 @app.get("/api/destination")
@@ -240,6 +247,30 @@ def memo(body: ApproveIn):
     return StreamingResponse(chunks(), media_type="text/plain; charset=utf-8")
 
 
+class MemoCheckIn(ApproveIn):
+    text: str = Field(max_length=8000)
+
+
+@app.post("/api/memo/check")
+def memo_check(body: MemoCheckIn):
+    """After the memo streams: every $, time, date and count in it must match the planner's numbers."""
+    result = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
+    pkg = next((p for p in result["packages"] if p["id"] == body.package_id), None)
+    if not pkg:
+        raise ValueError("Unknown package.")
+    return factcheck.check(body.text, ai.memo_facts(result, pkg))
+
+
+def _rooming(body: PlanIn, pkg: dict) -> list[dict]:
+    if not pkg.get("lodging"):
+        return []
+    s = effective_settings(body.settings)
+    rooms = rooming.assign(engine_travelers(body.request), int(s["players_per_room"]), int(s["staff_per_room"]),
+                           pkg["lodging"]["rooms"]["drivers"])
+    assert len(rooms) == pkg["lodging"]["rooms"]["total"], "rooming list must match the priced room count"
+    return rooms
+
+
 @app.post("/api/approve")
 def approve(body: ApproveIn):
     result = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
@@ -255,6 +286,7 @@ def approve(body: ApproveIn):
         "venue_coords": result.get("venue_coords"),
         "package": pkg,
         "followed_ai": body.recommended_id == body.package_id if body.recommended_id else None,
+        "rooming": _rooming(body, pkg),
         "disclaimer": DISCLAIMER,
     }
     APPROVALS.append(record)

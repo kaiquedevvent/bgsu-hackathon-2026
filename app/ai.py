@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
-from . import aivana, datapack, dates
+from . import aivana, datapack, dates, factcheck
 from .engine import summary_for_model
 
 # ---------- Step 1: parse the request ----------
@@ -42,7 +42,8 @@ PARSE_SYSTEM = (
     "You extract a sports team travel request into JSON. Copy only what the text states. "
     "Never invent numbers, dates, prices or names. Use 0 or an empty string when something is not stated, "
     "and list it in 'missing'. List anything you could not place in a field in 'not_supported'. "
-    "Times are local to Bowling Green, Ohio unless the text says otherwise."
+    "Times are local to Bowling Green, Ohio unless the text says otherwise. "
+    "If a date has no year, use its next occurrence on or after today (never a year later than needed)."
 )
 
 
@@ -58,7 +59,7 @@ def parse_request(text: str) -> dict:
     if len(text) > 2000:
         raise ValueError("The request is too long (max 2,000 characters).")
     prompt = f"{_context()}\n\nTrip request:\n\"\"\"{text}\"\"\""
-    res = aivana.structured(prompt, PARSE_SYSTEM, PARSE_SCHEMA, max_tokens=500, effort="low")
+    res = aivana.structured(prompt, PARSE_SYSTEM, PARSE_SCHEMA, max_tokens=500, effort="low", feature="parse request")
     d = res["data"]
 
     # Guardrails: normalize, then check what the model returned against the text and the schedule.
@@ -98,6 +99,9 @@ def parse_request(text: str) -> dict:
             errors.append(dest["message"])
         elif dest.get("geocoded"):
             warnings.append(f"{req['opponent']} is not a saved venue. Located automatically: {dest['message']}")
+    req["date"], req["earliest_departure"], fixed = _fix_missing_year(text, req["date"], req["earliest_departure"])
+    if fixed:
+        warnings.append(f"No year in your text, so we used the next {fixed}. Please check the date.")
     if d.get("date") and not req["date"]:
         warnings.append(f"Could not read the game date '{d['date']}'. Please enter it.")
     if req["date"]:
@@ -117,6 +121,26 @@ def parse_request(text: str) -> dict:
         missing.append("players")
     return {"request": req, "missing": missing, "warnings": warnings, "errors": errors,
             "usage": res["usage"], "request_id": res["request_id"]}
+
+
+def _fix_missing_year(text: str, game: str | None, depart: str | None):
+    """The text has no year but the AI picked one too far ahead (e.g. 'dec 5' -> next year's Dec 5).
+    Code moves the game to its next occurrence; the departure moves by whole weeks so its weekday stays right."""
+    if not game or re.search(r"\b20\d\d\b", text):
+        return game, depart, None
+    g, today = date.fromisoformat(game), dates.today()
+    try:
+        earlier = g.replace(year=g.year - 1)
+    except ValueError:  # Feb 29
+        return game, depart, None
+    if earlier < today:
+        return game, depart, None
+    weeks = round((g - earlier).days / 7)
+    new_depart = None
+    if depart:
+        dd = datetime.fromisoformat(depart) - timedelta(weeks=weeks)
+        new_depart = dd.strftime("%Y-%m-%dT%H:%M")
+    return earlier.isoformat(), new_depart, f"{earlier:%b %d, %Y}"
 
 
 def _iso_date(v):
@@ -148,7 +172,8 @@ RECOMMEND_SYSTEM = (
     "Use only the facts in the JSON. Do not add prices, distances, availability or rules that are not in it. "
     "Recommend exactly one feasible package and explain tradeoffs for every package, referring to packages by ID. "
     "Weigh player rest and game readiness, schedule risk, budget and policy issues. "
-    "If you mention money, use only the dollar values given. Keep each pro and con under 15 words. "
+    "If you mention money, copy a dollar value exactly as given (totals, costs, extra_vs_cheapest_usd, per_traveler_usd); "
+    "never add, subtract or round. Keep each pro and con under 15 words. "
     "For a package that is not feasible, say what would make it work (would_work_with)."
 )
 
@@ -191,7 +216,8 @@ def recommend(result: dict, priorities: str = "") -> dict:
     prompt = "Packages (computed by the app):\n" + json.dumps(summary, separators=(",", ":"))
     if priorities.strip():
         prompt += f"\n\nStaff priorities: {priorities.strip()[:300]}"
-    res = aivana.structured(prompt, RECOMMEND_SYSTEM, recommend_schema([p["id"] for p in pkgs], feasible), max_tokens=900)
+    res = aivana.structured(prompt, RECOMMEND_SYSTEM, recommend_schema([p["id"] for p in pkgs], feasible), max_tokens=900,
+                            feature="recommend")
     d = res["data"]
 
     # Guardrails
@@ -202,9 +228,7 @@ def recommend(result: dict, priorities: str = "") -> dict:
     for p in pkgs:
         if p["id"] not in seen:
             d["options"].append({"id": p["id"], "pros": [], "cons": ["(The AI gave no explanation for this package.)"]})
-    known = {v for p in pkgs for v in p["costs_usd"].values()}
-    known |= {p["total_with_fix_usd"] for p in pkgs if p.get("total_with_fix_usd")}
-    known |= {x.get("extra_cost_usd", 0) for p in pkgs for x in p.get("fixes", [])}
+    known = {n for n in factcheck.known_numbers(summary) if n >= 5}  # every dollar value the app gave the model
     texts = [d["headline"], *d["watch_outs"], *(s for o in d["options"] for s in o["pros"] + o["cons"])]
     for t in texts:
         for m in MONEY.findall(t):
@@ -246,7 +270,7 @@ def memo_facts(result: dict, pkg: dict) -> dict:
 def memo_stream(result: dict, pkg: dict):
     body = {"prompt": "Trip facts:\n" + json.dumps(memo_facts(result, pkg), separators=(",", ":")),
             "system": MEMO_SYSTEM, "max_tokens": 700}
-    yield from aivana.stream(body)
+    yield from aivana.stream(body, feature="trip memo")
 
 
 # ---------- Level 2: what-if chat ----------
@@ -283,15 +307,17 @@ def whatif_schema(fields: list[str], ops: list[str]) -> dict:
 def whatif_interpret(message: str, history: list[dict], result: dict, current: dict) -> dict:
     from .whatif import FIELDS, OPS
     facts = {"current_request_and_settings": current, "plan": summary_for_model(result)}
-    convo = "\n".join(f"{h.get('role', 'user')}: {str(h.get('text', ''))[:300]}" for h in history[-6:])
-    prompt = (f"Facts (computed by the app):\n{json.dumps(facts, separators=(',', ':'), default=str)}\n\n"
-              + (f"Earlier in this chat:\n{convo}\n\n" if convo else "")
-              + f"Latest message: {message.strip()[:400]}")
-    res = aivana.structured(prompt, WHATIF_SYSTEM, whatif_schema(list(FIELDS), OPS), max_tokens=500)
+    # Native multi-turn chat: the facts go in the system message (rebuilt every turn, so they are always current),
+    # then the last few turns as user/assistant messages, then the new message. Short history keeps tokens low.
+    system = WHATIF_SYSTEM + "\n\nFacts (computed by the app):\n" + json.dumps(facts, separators=(",", ":"), default=str)
+    turns = [{"role": "assistant" if h.get("role") == "assistant" else "user", "content": str(h.get("text", ""))[:300]}
+             for h in history[-8:] if str(h.get("text", "")).strip()]
+    messages = [*turns, {"role": "user", "content": message.strip()[:400]}]
+    res = aivana.structured("", system, whatif_schema(list(FIELDS), OPS), max_tokens=500, messages=messages, feature="what-if chat")
     d = res["data"]
     warnings = []
     if d["intent"] != "change":
-        known = {v for p in result["packages"] for v in p["costs_usd"].values()}
+        known = {n for n in factcheck.known_numbers(summary_for_model(result)) if n >= 5}
         for m in MONEY.findall(d["reply"]):
             if not any(abs(float(m.replace(",", "")) - k) <= 1 for k in known):
                 warnings.append(f"The AI mentioned ${m}, which the app did not compute. Trust the cost table.")

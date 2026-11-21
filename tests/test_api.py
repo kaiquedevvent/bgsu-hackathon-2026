@@ -39,7 +39,7 @@ def test_meta():
 
 def test_plan_and_settings_guardrail():
     r = client.post("/api/plan", json={"request": REQ, "settings": {"players_per_room": 3}})
-    assert r.status_code == 200 and len(r.json()["packages"]) == 3
+    assert r.status_code == 200 and len(r.json()["packages"]) == 3, r.text
     bad = client.post("/api/plan", json={"request": REQ, "settings": {"players_per_room": 12}})
     assert bad.status_code == 400 and "players_per_room" in bad.json()["error"]
 
@@ -96,7 +96,7 @@ def test_parse_keeps_user_date_and_reports_unsupported(monkeypatch):
 
 
 def test_memo_streams_text(monkeypatch):
-    monkeypatch.setattr(aivana, "stream", lambda body: iter(["## Summary\n", "Nothing has been booked."]))
+    monkeypatch.setattr(aivana, "stream", lambda body, **kw: iter(["## Summary\n", "Nothing has been booked."]))
     r = client.post("/api/memo", json={"request": REQ, "package_id": "B"})
     assert r.status_code == 200 and "Nothing has been booked" in r.text
     bad = client.post("/api/memo", json={"request": REQ, "package_id": "A"})  # not feasible
@@ -115,3 +115,32 @@ def test_destination_check():
     assert r["ok"] and r["distance_mi"] == 393
     r = client.get("/api/destination", params={"opponent": "Nowhere Tech"}).json()  # live off in tests
     assert not r["ok"] and not r["found"]
+
+
+def test_rooming_list_matches_priced_rooms():
+    for settings in ({}, {"players_per_room": 4}):
+        r = client.post("/api/approve", json={"request": REQ, "settings": settings, "package_id": "B"}).json()
+        rooms = r["rooming"]
+        assert len(rooms) == r["package"]["lodging"]["rooms"]["total"]
+        players = [o for x in rooms if x["kind"] == "players" for o in x["occupants"]]
+        assert len(players) == 26 and len(set(players)) == 26  # everyone once
+        assert all(len(x["occupants"]) <= settings.get("players_per_room", 2) for x in rooms if x["kind"] == "players")
+        assert [x["kind"] for x in rooms].count("driver") == r["package"]["lodging"]["rooms"]["drivers"]
+
+
+def test_date_without_year_uses_next_occurrence(monkeypatch):
+    import os
+    from app.ai import _fix_missing_year
+    monkeypatch.setenv("FALCONAWAY_TODAY", "2026-11-21")
+    assert _fix_missing_year("bradley dec 5 leave friday 1pm", "2027-12-05", "2027-12-03T13:00") == \
+        ("2026-12-05", "2026-12-04T13:00", "Dec 05, 2026")  # Friday stays Friday
+    assert _fix_missing_year("UIC January 9 2027", "2027-01-09", None)[0] == "2027-01-09"  # year written: untouched
+
+
+def test_recommend_accepts_differences_the_app_computed(ai):
+    from app import ai as ai_mod
+    from app.engine import TripRequest, plan, summary_for_model
+    r = plan(TripRequest(**{k: v for k, v in REQ.items() if k != "game_weekday_stated"}))
+    s = summary_for_model(r)
+    c = next(p for p in s["packages"] if p["id"] == "C")
+    assert c["extra_vs_cheapest_usd"] == c["total_usd"] - min(p["total_usd"] for p in s["packages"] if p["feasible"])

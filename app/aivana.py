@@ -46,7 +46,29 @@ def _key() -> str:
     return key
 
 
-def generate(body: dict, *, attempts: int = 4, timeout: float = 60.0, client: httpx.Client | None = None) -> dict:
+# Token use since the server started, per feature (shown in the UI so the team can keep it in check)
+USAGE: dict[str, dict] = {}
+
+
+def _count(feature: str, usage: dict | None):
+    u = USAGE.setdefault(feature, {"calls": 0, "input_tokens": 0, "output_tokens": 0, "credits": 0.0})
+    u["calls"] += 1
+    for k in ("input_tokens", "output_tokens"):
+        u[k] += int((usage or {}).get(k) or 0)
+    u["credits"] += float((usage or {}).get("credits") or 0)
+
+
+def usage_summary() -> dict:
+    total = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "credits": 0.0}
+    for u in USAGE.values():
+        for k in total:
+            total[k] += u[k]
+    total["credits"] = round(total["credits"], 6)
+    return {"total": total, "by_feature": USAGE}
+
+
+def generate(body: dict, *, attempts: int = 4, timeout: float = 60.0, client: httpx.Client | None = None,
+             feature: str = "other") -> dict:
     """POST /v1/generate. Returns the parsed JSON response (answer, structured, usage, ...)."""
     headers = {"X-API-Key": _key(), "Content-Type": "application/json"}
     own = client is None
@@ -63,7 +85,8 @@ def generate(body: dict, *, attempts: int = 4, timeout: float = 60.0, client: ht
             rid = r.headers.get("X-Request-Id")
             if r.status_code == 200:
                 data = r.json()
-                log.info("aivana ok request_id=%s usage=%s", data.get("request_id", rid), data.get("usage"))
+                log.info("aivana ok feature=%s request_id=%s usage=%s", feature, data.get("request_id", rid), data.get("usage"))
+                _count(feature, data.get("usage"))
                 return data
             if r.status_code in RETRYABLE and i < attempts - 1:
                 log.warning("aivana %s request_id=%s, retrying", r.status_code, rid)
@@ -83,7 +106,7 @@ def generate(body: dict, *, attempts: int = 4, timeout: float = 60.0, client: ht
             client.close()
 
 
-def stream(body: dict, *, timeout: float = 120.0):
+def stream(body: dict, *, timeout: float = 120.0, feature: str = "memo"):
     """POST /v1/generate:stream. Yields text chunks from 'delta' events; raises on 'error' events."""
     headers = {"X-API-Key": _key(), "Content-Type": "application/json", "Accept": "text/event-stream"}
     with httpx.Client(base_url=BASE_URL, timeout=timeout) as client:
@@ -106,18 +129,20 @@ def stream(body: dict, *, timeout: float = 120.0):
                     elif event == "error":
                         raise AivanaError(data.get("message", "Aivana stream error."))
                     elif event == "done":
+                        _count(feature, data.get("usage"))
                         return
 
 
-def structured(prompt: str, system: str, schema: dict, *, max_tokens: int = 1200, effort: str = "auto") -> dict:
-    """Structured JSON output: Aivana validates shape/types and returns the object in 'structured'."""
-    res = generate({
-        "prompt": prompt,
-        "system": system,
-        "response_format": {"type": "json_schema", "schema": schema},
-        "max_tokens": max_tokens,
-        "effort": effort,
-    })
+def structured(prompt: str, system: str, schema: dict, *, max_tokens: int = 1200, effort: str = "auto",
+               messages: list[dict] | None = None, feature: str = "other") -> dict:
+    """Structured JSON output: Aivana validates shape/types and returns the object in 'structured'.
+    With `messages`, the conversation is sent as native multi-turn chat (system, user, assistant roles)."""
+    body = {"response_format": {"type": "json_schema", "schema": schema}, "max_tokens": max_tokens, "effort": effort}
+    if messages:
+        body["messages"] = [{"role": "system", "content": system}, *messages][-40:]  # API limit: 40 items
+    else:
+        body.update(prompt=prompt, system=system)
+    res = generate(body, feature=feature)
     obj = res.get("structured")
     if not isinstance(obj, dict):
         raise AivanaError("Aivana returned no structured answer.", request_id=res.get("request_id"))

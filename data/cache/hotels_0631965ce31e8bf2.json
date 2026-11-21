@@ -1,0 +1,154 @@
+{
+ "ts": 1795279676.9091597,
+ "fetched_at": "2026-11-21 16:47 UTC",
+ "key": {
+  "q": "hotels near Marshall University, Huntington, WV",
+  "in": "2026-11-28"
+ },
+ "data": [
+  {
+   "name": "DoubleTree by Hilton Huntington",
+   "price": 93.0,
+   "lat": 38.4220593,
+   "lon": -82.4416758,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://www.hilton.com/en/hotels/htsdtdt-doubletree-huntington/?SEO_id=GMB-AMER-DT-HTSDTDT"
+  },
+  {
+   "name": "Comfort Inn Huntington near University area",
+   "price": 97.0,
+   "lat": 38.3964292,
+   "lon": -82.411845,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.choicehotels.com/west-virginia/huntington/comfort-inn-hotels/wv173?mc=llgoxxpx"
+  },
+  {
+   "name": "Fairfield by Marriott Inn & Suites Huntington",
+   "price": 132.0,
+   "lat": 38.3954993,
+   "lon": -82.42240009999999,
+   "breakfast": true,
+   "rating": 4.4,
+   "url": "https://www.marriott.com/en-us/hotels/htshn-fairfield-inn-and-suites-huntington/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Hampton Inn Huntington University Area",
+   "price": 134.0,
+   "lat": 38.394654900000006,
+   "lon": -82.4172127,
+   "breakfast": true,
+   "rating": 4.2,
+   "url": "https://www.hilton.com/en/hotels/htshuhx-hampton-huntington-university-area/?SEO_id=GMB-AMER-HX-HTSHUHX"
+  },
+  {
+   "name": "Delta Hotels Huntington Downtown",
+   "price": 151.0,
+   "lat": 38.42209,
+   "lon": -82.4454008,
+   "breakfast": true,
+   "rating": 4.2,
+   "url": "https://www.marriott.com/en-us/hotels/htsdh-delta-hotels-huntington-downtown/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Econo Lodge Huntington - Barboursville University Area",
+   "price": 60.0,
+   "lat": 38.410198,
+   "lon": -82.378686,
+   "breakfast": true,
+   "rating": 3.7,
+   "url": "https://www.choicehotels.com/west-virginia/huntington/econo-lodge-hotels/wv028?mc=llgoxxpx"
+  },
+  {
+   "name": "Comfort Suites South Point - Huntington",
+   "price": 108.0,
+   "lat": 38.418656899999995,
+   "lon": -82.50404089999999,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://www.choicehotels.com/ohio/south-point/comfort-suites-hotels/oh349?mc=llgoxxpx"
+  },
+  {
+   "name": "Quality Inn Huntington University Area",
+   "price": 110.0,
+   "lat": 38.3969084,
+   "lon": -82.4136575,
+   "breakfast": true,
+   "rating": 3.3,
+   "url": "https://www.choicehotels.com/west-virginia/huntington/quality-inn-hotels/wv191?mc=llgoxxpx"
+  },
+  {
+   "name": "Red Roof Inn Huntington",
+   "price": 62.0,
+   "lat": 38.414336899999995,
+   "lon": -82.34289249999999,
+   "breakfast": false,
+   "rating": 3.8,
+   "url": "https://www.redroof.com/property/wv/huntington/RRI109?utm_source=GMB&utm_medium=Google&utm_campaign=GMB_Performance_RRI109"
+  },
+  {
+   "name": "Ramada by Wyndham Catlettsburg/Ashland",
+   "price": 104.0,
+   "lat": 38.3884063,
+   "lon": -82.605164,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://www.wyndhamhotels.com/ramada/catlettsburg-kentucky/ramada-catlettsburg-ashland/overview?CID=LC:wmcic5n98gs1g0r:2956&iata=00093796"
+  },
+  {
+   "name": "Comfort Inn Barboursville near Huntington Mall area",
+   "price": 98.0,
+   "lat": 38.424841,
+   "lon": -82.263384,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://www.choicehotels.com/west-virginia/barboursville/comfort-inn-hotels/wv020?mc=llgoxxpx"
+  },
+  {
+   "name": "Delta Hotels Huntington Mall",
+   "price": 154.0,
+   "lat": 38.415122,
+   "lon": -82.26150700000001,
+   "breakfast": false,
+   "rating": 4.4,
+   "url": "https://www.marriott.com/en-us/hotels/htsde-delta-hotels-huntington-mall/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Huntington Mall Inn",
+   "price": 73.0,
+   "lat": 38.4168123,
+   "lon": -82.2583136,
+   "breakfast": true,
+   "rating": 3.7,
+   "url": ""
+  },
+  {
+   "name": "Hampton Inn Huntington/Barboursville",
+   "price": 132.0,
+   "lat": 38.4149317,
+   "lon": -82.25744949999999,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.hilton.com/en/hotels/htsbvhx-hampton-huntington-barboursville/?SEO_id=GMB-AMER-HX-HTSBVHX"
+  },
+  {
+   "name": "Days Inn by Wyndham Huntington",
+   "price": 77.0,
+   "lat": 38.413653200000006,
+   "lon": -82.3420402,
+   "breakfast": true,
+   "rating": 3.3,
+   "url": "https://www.wyndhamhotels.com/days-inn/huntington-west-virginia/days-inn-huntington/overview?CID=LC:iqv0j1dklijly45:4919&iata=00093796"
+  },
+  {
+   "name": "Delta Hotels Ashland Downtown",
+   "price": 153.0,
+   "lat": 38.4795503,
+   "lon": -82.64086019999999,
+   "breakfast": false,
+   "rating": 4.5,
+   "url": "https://www.marriott.com/en-us/hotels/htsda-delta-hotels-ashland-downtown/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  }
+ ]
+}

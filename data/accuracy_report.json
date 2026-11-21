@@ -1,0 +1,56 @@
+{
+  "run_at": "2026-11-21 12:00",
+  "cases": 12,
+  "parse_field_accuracy": 100.0,
+  "parse_exact_match": "12/12",
+  "per_field": {
+    "opponent": "12/12",
+    "date": "12/12",
+    "kickoff_local": "12/12",
+    "players": "12/12",
+    "coaches": "12/12",
+    "staff": "12/12",
+    "earliest_departure": "12/12",
+    "budget_cap_usd": "12/12",
+    "lodging_cap_per_night_usd": "12/12"
+  },
+  "recommend_valid_id": "3/3",
+  "recommend_invented_money": 0,
+  "memo_figures_verified": "56/56",
+  "misses": [],
+  "recommendations": [
+    {
+      "scenario": "default",
+      "pick": "B",
+      "valid": true,
+      "money_warnings": 0,
+      "money_warning_text": [],
+      "memo": {
+        "checked": 18,
+        "unverified": []
+      }
+    },
+    {
+      "scenario": "tight budget",
+      "pick": "B",
+      "valid": true,
+      "money_warnings": 0,
+      "money_warning_text": [],
+      "memo": {
+        "checked": 19,
+        "unverified": []
+      }
+    },
+    {
+      "scenario": "4 per room",
+      "pick": "B",
+      "valid": true,
+      "money_warnings": 0,
+      "money_warning_text": [],
+      "memo": {
+        "checked": 19,
+        "unverified": []
+      }
+    }
+  ]
+}

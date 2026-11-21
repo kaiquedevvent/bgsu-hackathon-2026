@@ -8,11 +8,11 @@ The app only reads these files. The model never supplies prices, distances or av
 
 | File | What it holds | Origin |
 | --- | --- | --- |
-| `roster.csv` | 26 players, 3 coaches, 2 staff | **Synthetic** (event rule: no real people) |
+| `roster.csv` | 26 players (position, class year, jersey), 3 coaches, 2 staff | **Synthetic** (event rule: no real people) |
 | `schedule.csv` | Main game + backlog scenarios | Real public schedule |
 | `bus_vendors.csv` | Vehicles from BGSU's contracted charter suppliers | Attributes from BGSU Purchasing; rates **estimated** (anchor: BGSU Shuttle $117/h) |
 | `hotels.csv` | Hotels near Bradley University | Real names/locations; prices **estimated** inside the public online band |
-| `restaurants.csv` | Group-meal options | **Placeholders** until real names are approved |
+| `restaurants.csv` | Group-meal options used only when no live source answers | **Placeholders**; live restaurants come from Google Maps (SerpApi) or OpenStreetMap |
 | `travel_times.csv` | Distances and drive times | Estimate until `scripts/fetch_travel_times.py` is run |
 | `settings.json` | Editable defaults (rooms, meal gap, per diem, limits) | Each value states its origin |
 | `policies.json` | BGSU rules turned into checks and notices | Real BGSU policies, with links |
@@ -24,7 +24,6 @@ BGSU purchasing policy accepts dated screenshots of online pricing as quote docu
 
 ```
 python scripts/validate_datapack.py     # schema + every price has a source/date
-python scripts/smoke_packages.py        # builds packages A/B/C from the data
 ORS_API_KEY=... python scripts/fetch_travel_times.py   # real drive times (run once, saved to CSV)
 ```
 

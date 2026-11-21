@@ -575,11 +575,16 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
 
 
 def summary_for_model(result: dict) -> dict:
-    """Compact, number-carrying summary sent to Aivana. The model reads it; it never computes."""
+    """Compact, number-carrying summary sent to Aivana. The model reads it; it never computes.
+    Differences between packages are computed here, so the model can compare without doing math."""
+    feas = [p["costs_usd"]["total"] for p in result["packages"] if p["feasible"]]
+    cheapest = min(feas) if feas else None
+    n = result["travelers"]["total"] or 1
     return {
         "game": f"at {result['game']['opponent']} ({result['game']['city']}), {result['game']['date']} {result['game']['kickoff_local']} local",
         "travelers": result["travelers"]["total"],
         "budget_cap_usd": result["request"].get("budget_cap_usd"),
+        "lodging_cap_per_night_usd": result["request"].get("lodging_cap_per_night_usd"),
         "packages": [{
             "id": p["id"], "name": p["name"], "feasible": p["feasible"],
             "depart": p["timeline"]["depart_home"], "arrive": p["timeline"]["arrive_city"],
@@ -590,6 +595,10 @@ def summary_for_model(result: dict) -> dict:
                       f"{p['lodging']['rooms']['total']} rooms") if p["lodging"] else "none",
             "group_dinner": p["group_restaurant"]["cuisine"] if p["group_restaurant"] else "none",
             "total_usd": p["costs_usd"]["total"],
+            "costs_usd": {k: v for k, v in p["costs_usd"].items() if k != "total"},
+            "extra_vs_cheapest_usd": (p["costs_usd"]["total"] - cheapest) if cheapest is not None and p["feasible"] else None,
+            "per_traveler_usd": round(p["costs_usd"]["total"] / n),
+            "hotel_price_per_night_usd": p["lodging"]["price_per_night_usd"] if p["lodging"] else None,
             "rest_hours_before_game": p["metrics"]["rest_hours_before_game"],
             "issues": [f["message"] for f in p["flags"] if f["level"] in ("block", "warning")],
             **({"would_work_with": [x["label"] for x in p.get("fixes", [])],
