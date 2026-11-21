@@ -99,35 +99,41 @@
 
   <!-- 4. Compare -->
   <section class="view" id="view-compare">
-    <div class="stale hidden" id="stale-box">Your request changed since these packages were calculated.
-      <button class="primary" id="btn-recalc">Recalculate</button></div>
-    <div class="summary" id="trip-summary"></div>
-    <div class="sources" id="sources"></div>
-    <div class="card rec" id="rec-box">
-      <div class="rec-head">
-        <div>
-          <h3>Want a second opinion?</h3>
-          <p class="muted">The AI reads the packages below and explains the tradeoffs. It never changes the prices.</p>
-        </div>
-        <div class="rec-actions">
-          <input id="priorities" placeholder="Priorities (optional): e.g. players well rested">
-          <button id="btn-recommend" class="primary">Ask AI to recommend</button>
-        </div>
+    <div class="compare-layout">
+      <div class="compare-main">
+        <div class="stale hidden" id="stale-box">Your request changed since these packages were calculated.
+          <button class="primary" id="btn-recalc">Recalculate</button></div>
+        <div class="summary" id="trip-summary"></div>
+        <div class="sources" id="sources"></div>
+        <div id="packages" class="packages"></div>
+        <div id="ruled-out"></div>
+        <details class="card" id="compared-box">
+          <summary>What we compared</summary>
+          <div id="compared"></div>
+        </details>
+        <details class="card">
+          <summary>Trip notices and data sources</summary>
+          <div id="trip-flags"></div>
+        </details>
+        <div class="row"><button class="link" data-go="review">← Change the request</button></div>
       </div>
-      <div class="loader hidden" id="rec-loader"><div class="bar"><i></i></div><p class="phrase"></p></div>
-      <div id="recommendation"></div>
+
+      <aside class="agent" id="agent" aria-label="Aivana trip assistant">
+        <div class="agent-head">
+          <span class="avatar">A</span>
+          <div><b>Aivana</b><small>Trip assistant · reads your packages, never sets prices</small></div>
+          <button class="agent-close" id="agent-close" type="button" aria-label="Close">×</button>
+        </div>
+        <div class="agent-log" id="whatif-log"></div>
+        <div class="chips agent-chips" id="whatif-chips"></div>
+        <form class="chat-input" id="whatif-form" autocomplete="off">
+          <input id="whatif-input" maxlength="400" placeholder="Ask, or try: what if 3 players stay home?">
+          <button class="primary" id="whatif-send" type="submit">Send</button>
+        </form>
+        <p class="agent-foot">Every number comes from the planner. The AI only reads your words and explains.</p>
+      </aside>
     </div>
-    <div id="packages" class="packages"></div>
-    <div id="ruled-out"></div>
-    <details class="card" id="compared-box">
-      <summary>What we compared</summary>
-      <div id="compared"></div>
-    </details>
-    <details class="card">
-      <summary>Trip notices and data sources</summary>
-      <div id="trip-flags"></div>
-    </details>
-    <div class="row"><button class="link" data-go="review">← Change the request</button></div>
+    <button class="agent-fab" id="agent-fab" type="button">★ Ask Aivana</button>
   </section>
 
   <!-- 5. Approved -->

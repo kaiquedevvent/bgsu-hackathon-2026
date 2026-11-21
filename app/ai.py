@@ -247,3 +247,52 @@ def memo_stream(result: dict, pkg: dict):
     body = {"prompt": "Trip facts:\n" + json.dumps(memo_facts(result, pkg), separators=(",", ":")),
             "system": MEMO_SYSTEM, "max_tokens": 700}
     yield from aivana.stream(body)
+
+
+# ---------- Level 2: what-if chat ----------
+
+WHATIF_SYSTEM = (
+    "You help BGSU athletics staff explore changes to an away-game trip plan. "
+    "Classify the latest message. intent=change: list each change using only the allowed fields; "
+    "use op increase/decrease for relative changes ('3 fewer players' -> players decrease 3), set for absolute values, "
+    "clear to remove a cap. Dates and times as YYYY-MM-DDTHH:MM using the dates in the facts. "
+    "intent=question: answer in reply using only the facts; never invent prices, distances or rules. "
+    "intent=recommend: the user asks which package to choose or wants a recommendation (no change). "
+    "intent=new_trip: the user wants a different opponent or game date. intent=unclear: ask one short question in reply. "
+    "Longer stays (extra nights after the game) are not supported yet: answer as a question and say so. "
+    "Never do arithmetic on prices. Keep reply under 60 words."
+)
+
+
+def whatif_schema(fields: list[str], ops: list[str]) -> dict:
+    return {
+        "type": "object", "additionalProperties": False,
+        "properties": {
+            "intent": {"type": "string", "enum": ["change", "question", "recommend", "new_trip", "unclear"]},
+            "changes": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "properties": {"field": {"type": "string", "enum": fields}, "op": {"type": "string", "enum": ops},
+                               "value": {"type": "string", "description": "New value or amount; empty for clear."}},
+                "required": ["field", "op", "value"]}},
+            "reply": {"type": "string"},
+        },
+        "required": ["intent", "changes", "reply"],
+    }
+
+
+def whatif_interpret(message: str, history: list[dict], result: dict, current: dict) -> dict:
+    from .whatif import FIELDS, OPS
+    facts = {"current_request_and_settings": current, "plan": summary_for_model(result)}
+    convo = "\n".join(f"{h.get('role', 'user')}: {str(h.get('text', ''))[:300]}" for h in history[-6:])
+    prompt = (f"Facts (computed by the app):\n{json.dumps(facts, separators=(',', ':'), default=str)}\n\n"
+              + (f"Earlier in this chat:\n{convo}\n\n" if convo else "")
+              + f"Latest message: {message.strip()[:400]}")
+    res = aivana.structured(prompt, WHATIF_SYSTEM, whatif_schema(list(FIELDS), OPS), max_tokens=500)
+    d = res["data"]
+    warnings = []
+    if d["intent"] != "change":
+        known = {v for p in result["packages"] for v in p["costs_usd"].values()}
+        for m in MONEY.findall(d["reply"]):
+            if not any(abs(float(m.replace(",", "")) - k) <= 1 for k in known):
+                warnings.append(f"The AI mentioned ${m}, which the app did not compute. Trust the cost table.")
+    return {**d, "warnings": warnings}

@@ -229,9 +229,11 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
     s = effective_settings(overrides)
     base = datapack.load()
     live = live or {}
-    data = {**base, "hotels": live.get("hotels") or base["hotels"],
-            "restaurants": live.get("restaurants") or base["restaurants"]}
     game, eff_date, shift_days, simulated = resolve_game(req, overrides, now)
+    # Stored hotels are for their own city only (never show Peoria hotels for a Huntington trip)
+    local_hotels = [h for h in base["hotels"] if game["city"].lower() in h.get("city", "").lower()]
+    data = {**base, "hotels": live.get("hotels") or local_hotels,
+            "restaurants": live.get("restaurants") or base["restaurants"]}
     leg = live.get("route") or datapack.travel_leg("BGSU", game["venue_game_id"])
     if not leg:
         raise PlanError(f"No route to {game['venue']} yet. Add ORS_API_KEY to .env so FalconAway can map it.")
@@ -367,7 +369,9 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
                 if near and req.lodging_cap_per_night_usd:
                     cheapest = min(_num(h["price_per_night_usd"]) for h in near)
                     fix = {"label": f"Raise the lodging cap to ${cheapest:,.0f}/night", "extra_cost_usd": 0, "kind": "request"}
-                flags.append(_flag("block", "NO-HOTEL", "No hotel fits the travel-time limit and lodging cap.", fix=fix))
+                why = ("No hotel prices for this city right now (the live hotel search did not answer). Try again in a minute."
+                       if not data["hotels"] else "No hotel fits the travel-time limit and lodging cap.")
+                flags.append(_flag("block", "NO-HOTEL", why, fix=fix))
             else:
                 key = (lambda h: _num(h["price_per_night_usd"])) if spec["hotel_rule"] == "cheapest" \
                     else (lambda h: (_num(h["travel_min_to_venue"]), _num(h["price_per_night_usd"])))

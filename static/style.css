@@ -216,3 +216,58 @@ details.more[open] { display: grid; gap: 6px; }
 .bar i.failed::after { display: none; }
 .steps li.skipped { opacity: .35; }
 .msg.error { border: 1px solid #f5c2bd; font-weight: 500; }
+
+/* Aivana agent side panel (Compare step) */
+body.wide main { max-width: 1560px; }
+.compare-layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start; }
+.compare-main { display: grid; gap: 16px; min-width: 0; }
+.compare-main .packages { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+.agent { position: sticky; top: 76px; height: calc(100vh - 170px); min-height: 480px; display: flex; flex-direction: column;
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: 0 6px 24px rgba(79,44,29,.08); }
+.agent-head { display: flex; gap: 10px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--orange-soft); }
+.agent-head b { display: block; }
+.agent-head small { color: var(--muted); font-size: 12px; }
+.agent-head .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--orange); color: #fff; display: grid; place-items: center; font-weight: 800; flex: none; }
+.agent-close { display: none; margin-left: auto; background: none; border: 0; font-size: 24px; cursor: pointer; color: var(--muted); }
+.agent-log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.agent-chips { padding: 8px 14px 2px; margin-top: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; border-top: 1px solid var(--line); }
+.agent-chips .chip { white-space: nowrap; flex: none; }
+.chip.star { border-style: solid; border-color: var(--orange); color: var(--orange); font-weight: 600; }
+.chip:disabled { opacity: .5; cursor: default; }
+.agent .chat-input { padding: 10px 14px 4px; }
+.agent-foot { margin: 0; padding: 2px 14px 10px; font-size: 11.5px; color: var(--muted); }
+.agent-fab { display: none; }
+.bubble { max-width: 92%; padding: 10px 13px; border-radius: 14px; animation: bubblein .25s ease; font-size: 14px; }
+@keyframes bubblein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.bubble.me { align-self: flex-end; background: var(--brown); color: #fff; border-bottom-right-radius: 4px; }
+.bubble.ai { align-self: flex-start; background: #faf7f5; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.bubble.ai.err { background: #fdecea; border-color: #f5c2bd; color: var(--bad); }
+.bubble .headline { font-weight: 700; color: var(--brown); margin-bottom: 6px; }
+.bubble ul { margin: 4px 0 6px; padding-left: 18px; }
+.bubble .msg { margin-top: 8px; }
+.bubble table.diff { margin: 10px 0 6px; background: #fff; border-radius: 8px; font-size: 13px; width: 100%; }
+.bubble table.diff td.down { color: var(--ok); font-weight: 600; }
+.bubble table.diff td.up { color: var(--bad); font-weight: 600; }
+.bubble table.diff .stx { color: var(--muted); font-style: italic; }
+.bubble .pickchange { margin-top: 6px; font-weight: 600; color: var(--orange); }
+.bubble .row.tight { margin: 6px 0 0; gap: 12px; align-items: center; }
+.chat-input { display: flex; gap: 8px; }
+.chat-input input { flex: 1; min-width: 0; }
+.typing { display: inline-flex; gap: 3px; vertical-align: middle; }
+.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--orange); animation: blink 1s infinite; }
+.typing i:nth-child(2) { animation-delay: .2s; }
+.typing i:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+
+/* narrow screens: the agent becomes a drawer opened by a floating button */
+@media (max-width: 1150px) {
+  .compare-layout { grid-template-columns: 1fr; }
+  #view-compare.active { animation: none; }  /* an animated parent would trap the fixed drawer under the stepper */
+  .agent { position: fixed; top: 0; right: 0; height: 100vh; width: min(420px, 100%); border-radius: 0; z-index: 30;
+    transform: translateX(105%); transition: transform .25s ease; }
+  .agent.open { transform: none; }
+  .agent-close { display: block; }
+  .agent-fab { display: block; position: fixed; right: 20px; bottom: 20px; z-index: 15; background: var(--orange); color: #fff;
+    border: 0; border-radius: 99px; padding: 12px 18px; font-weight: 700; box-shadow: 0 6px 18px rgba(254,80,0,.35); cursor: pointer; }
+}
+@media print { .agent, .agent-fab { display: none !important; } }

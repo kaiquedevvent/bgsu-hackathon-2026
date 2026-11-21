@@ -13,6 +13,8 @@ import math
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as FuturesTimeout
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -56,6 +58,38 @@ def _cache_put(kind: str, key: dict, data):
 
 def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+OSM_WAIT_S = 25  # longest we wait for restaurants before using the stored list
+_RECENT_FAIL: dict[str, float] = {}
+
+
+def _find_restaurants(venue: dict, radius: int):
+    """Return (restaurants, source_message, step_message) or raise if no live source works."""
+    if venue["lat"] is None:
+        raise RuntimeError("venue coordinates missing")
+    try:  # reliable, real places with Google's price range; cached for a week
+        rests, note = _cached_call("restaurants_g", {"lat": venue["lat"], "lon": venue["lon"]}, 24 * 7,
+                                   lambda: serp_restaurants(venue["lat"], venue["lon"]))
+        if rests:
+            return (rests, {"message": f"Restaurants: Google Maps via SerpApi ({note}). Per-person price from Google's price range where shown, else an estimate by type.",
+                            "url": "https://serpapi.com/google-maps-api"}, f"{len(rests)} restaurants nearby (Google Maps)")
+    except Exception as e:
+        log.warning("google maps restaurants failed: %s; trying OpenStreetMap", e)
+    rkey = {"lat": venue["lat"], "lon": venue["lon"], "r": radius}
+    fkey = json.dumps(rkey, sort_keys=True)
+    down = _RECENT_FAIL.get(fkey)
+    if down and time.time() - down < 15 * 60 and not _cache_get("restaurants", rkey, 24 * 7, allow_stale=True):
+        raise RuntimeError("OpenStreetMap did not answer a few minutes ago; not waiting again")
+    try:
+        rests, note = _cached_call("restaurants", rkey, 24 * 7, lambda: osm_restaurants(venue["lat"], venue["lon"], radius))
+    except Exception:
+        _RECENT_FAIL[fkey] = time.time()  # what-if / recommend / approve skip the wait
+        raise
+    if not rests:
+        raise RuntimeError("no restaurants found")
+    return (rests, {"message": f"Restaurants: OpenStreetMap ({note}). Prices per person are estimates by type.",
+                    "url": "https://www.openstreetmap.org/copyright"}, f"{len(rests)} restaurants nearby (OpenStreetMap)")  # in memory: slow sources that just failed
 
 
 def _cached_call(kind, key, ttl_h, fn):
@@ -144,24 +178,72 @@ def serp_hotels(query: str, check_in: date, check_out: date) -> list[dict]:
     return out
 
 
-FAST = ("burger", "sandwich", "chicken", "fast", "hot_dog", "donut", "coffee")
+FAST = ("burger", "sandwich", "chicken", "fast", "hot_dog", "hot dog", "donut", "coffee")
+PRICE_LEVEL_USD = {"$": 12, "$$": 22, "$$$": 40, "$$$$": 65}  # per person, when Google shows only $ signs
+
+
+def _price_pp(price: str | None) -> float | None:
+    """'$10–20' -> 15; '$$' -> 22; None -> None."""
+    if not price:
+        return None
+    nums = [float(n) for n in re.findall(r"\d+", price)]
+    if nums:
+        return round(sum(nums[:2]) / len(nums[:2]))
+    return PRICE_LEVEL_USD.get(price.strip())
+
+
+def serp_restaurants(lat: float, lon: float) -> list[dict]:
+    """Restaurants near the venue from Google Maps (via SerpApi): real places with Google's price range."""
+    key = os.environ.get("SERPAPI_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("SERPAPI_API_KEY not set")
+    r = httpx.get(SERP, timeout=40, params={"engine": "google_maps", "type": "search", "q": "restaurants",
+                                            "ll": f"@{lat},{lon},14z", "hl": "en", "gl": "us", "api_key": key})
+    r.raise_for_status()
+    body = r.json()
+    if body.get("error"):
+        raise RuntimeError(body["error"])
+    out = []
+    for p in body.get("local_results", []):
+        gps = p.get("gps_coordinates") or {}
+        if "latitude" not in gps or not p.get("title"):
+            continue
+        kind = (p.get("type") or "restaurant").lower()
+        cuisine = kind.replace(" restaurant", "").replace("restaurant", "").strip() or "american"
+        fast = "fast food" in kind or any(k in kind for k in FAST) or ("pizza" in kind and (p.get("price") or "") == "$")
+        url = p.get("website") or (f"https://www.google.com/maps/place/?q=place_id:{p['place_id']}" if p.get("place_id") else "")
+        out.append({"name": p["title"], "cuisine": cuisine, "fast_food": fast, "lat": gps["latitude"], "lon": gps["longitude"],
+                    "price_pp": _price_pp(p.get("price")), "price_text": p.get("price") or "", "rating": p.get("rating"),
+                    "osm_url": url, "origin": "google_maps"})
+    return out
 
 
 def osm_restaurants(lat: float, lon: float, radius_m: int) -> list[dict]:
     q = (f'[out:json][timeout:25];(node["amenity"~"^(restaurant|fast_food)$"]["name"](around:{radius_m},{lat},{lon});'
          f'way["amenity"~"^(restaurant|fast_food)$"]["name"](around:{radius_m},{lat},{lon}););out center 80;')
-    last = None
-    for url in OVERPASS_MIRRORS:  # the public servers are often busy: try the next one
-        try:
-            r = httpx.post(url, data={"data": q}, headers=UA, timeout=60)
-            r.raise_for_status()
-            elements = r.json().get("elements", [])
-            break
-        except Exception as e:
-            last = e
-            log.warning("overpass %s failed: %s", url, e)
-    else:
-        raise RuntimeError(f"all OpenStreetMap servers failed ({last})")
+    # Ask every public mirror at the same time and keep the first good answer (they are often busy).
+    def ask(url):
+        r = httpx.post(url, data={"data": q}, headers=UA, timeout=OSM_WAIT_S)
+        r.raise_for_status()
+        return r.json().get("elements", [])
+
+    pool = ThreadPoolExecutor(max_workers=len(OVERPASS_MIRRORS))
+    futures = {pool.submit(ask, u): u for u in OVERPASS_MIRRORS}
+    elements, errors = None, []
+    try:
+        for f in as_completed(futures, timeout=OSM_WAIT_S + 2):
+            try:
+                elements = f.result()
+                break
+            except Exception as e:
+                errors.append(e)
+                log.warning("overpass %s failed: %s", futures[f], e)
+    except FuturesTimeout:
+        errors.append(TimeoutError(f"no answer in {OSM_WAIT_S} s"))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    if elements is None:
+        raise RuntimeError(f"all OpenStreetMap servers failed ({errors[-1] if errors else 'no answer'})")
     out = []
     for el in elements:
         t = el.get("tags", {})
@@ -261,22 +343,15 @@ def gather(game: dict, eff_date: date, n_people: int):
         live["sources"].append({"live": False, "message": f"Hotels: data pack estimates (SerpApi unavailable: {e})."})
         yield _step("hotels", "fallback", "Using stored hotel estimates")
 
-    # 3) Restaurants near the venue
+    # 3) Restaurants near the venue: Google Maps (SerpApi) first, OpenStreetMap second, data pack last
     yield _step("restaurants", "running", f"Looking for restaurants that can feed {n_people} people")
     rests_raw = []
     try:
-        if venue["lat"] is None:
-            raise RuntimeError("venue coordinates missing")
-        radius = int(s["restaurant_search_radius_m"])
-        rests_raw, note = _cached_call("restaurants", {"lat": venue["lat"], "lon": venue["lon"], "r": radius}, 24 * 7,
-                                       lambda: osm_restaurants(venue["lat"], venue["lon"], radius))
-        if not rests_raw:
-            raise RuntimeError("no restaurants found")
-        live["sources"].append({"live": True, "message": f"Restaurants: OpenStreetMap ({note}). Prices per person are estimates by type.",
-                                "url": "https://www.openstreetmap.org/copyright"})
-        yield _step("restaurants", "done", f"{len(rests_raw)} restaurants nearby")
+        rests_raw, src_msg, step_msg = _find_restaurants(venue, int(s["restaurant_search_radius_m"]))
+        live["sources"].append({"live": True, **src_msg})
+        yield _step("restaurants", "done", step_msg)
     except Exception as e:
-        live["sources"].append({"live": False, "message": f"Restaurants: data pack placeholders (OpenStreetMap unavailable: {e})."})
+        live["sources"].append({"live": False, "message": f"Restaurants: data pack placeholders (no live source answered: {e})."})
         yield _step("restaurants", "fallback", "Using stored restaurant options")
 
     # 4) Travel times venue -> hotels / restaurants
@@ -310,10 +385,12 @@ def gather(game: dict, eff_date: date, n_people: int):
             live["restaurants"] = [{
                 "restaurant_id": f"O{i + 1:02d}", "name": r["name"], "cuisine": r["cuisine"],
                 "fast_food": "true" if r["fast_food"] else "false",
-                "price_per_person_usd": _price_for(r["cuisine"].lower(), r["fast_food"], table),
+                "price_per_person_usd": r.get("price_pp") or _price_for(r["cuisine"].lower(), r["fast_food"], table),
                 "group_capacity": "", "reservation_required": "true",
-                "travel_min_from_downtown": r["minutes"], "price_source": "estimate_by_type",
-                "price_date": today, "origin": "openstreetmap", "url": r["osm_url"], "lat": r["lat"], "lon": r["lon"],
+                "travel_min_from_downtown": r["minutes"],
+                "price_source": f"google_price_range {r['price_text']}" if r.get("price_pp") else "estimate_by_type",
+                "price_date": today, "origin": r.get("origin", "openstreetmap"), "url": r["osm_url"], "lat": r["lat"], "lon": r["lon"],
+                "rating": r.get("rating"),
             } for i, r in enumerate(rests_raw)]
     return live
 

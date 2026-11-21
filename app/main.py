@@ -16,10 +16,11 @@ from pydantic import BaseModel, Field, ValidationError
 
 load_dotenv()
 
-from . import ai, aivana, datapack, dates, live  # noqa: E402  (load .env before reading the key)
-from .engine import DISCLAIMER, EDITABLE, PlanError, TripRequest, check_destination, plan, resolve_game  # noqa: E402
+from . import ai, aivana, datapack, dates, live, whatif  # noqa: E402  (load .env before reading the key)
+from .engine import DISCLAIMER, EDITABLE, PlanError, TripRequest, check_destination, effective_settings, plan, resolve_game  # noqa: E402
 
 log = logging.getLogger("falconaway")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines print full URLs, including API keys
 
 logging.basicConfig(level=logging.INFO)
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +42,12 @@ class RecommendIn(PlanIn):
     priorities: str = Field(default="", max_length=300)
 
 
+class WhatIfIn(PlanIn):
+    message: str = Field(min_length=1, max_length=400)
+    history: list[dict] = Field(default_factory=list)
+    recommend: bool = False
+
+
 class ApproveIn(PlanIn):
     package_id: str
     recommended_id: str | None = None
@@ -57,6 +64,12 @@ async def _bad_request(_: Request, exc: Exception):
 async def _invalid(_: Request, exc):
     msgs = [f"{str(e['loc'][-1]).replace('_', ' ').capitalize()}: {e['msg'].replace('Value error, ', '')}" for e in exc.errors()]
     return JSONResponse({"error": "; ".join(msgs)}, status_code=400)
+
+
+@app.exception_handler(Exception)
+async def _unexpected(_: Request, exc: Exception):
+    log.exception("unexpected error")
+    return JSONResponse({"error": f"Something went wrong ({type(exc).__name__}: {str(exc)[:160]}). Please try again."}, status_code=500)
 
 
 @app.exception_handler(aivana.AivanaError)
@@ -155,9 +168,10 @@ def plan_stream(body: PlanIn):
             yield line({"type": "result", "data": result})
         except (PlanError, ValueError) as e:
             yield line({"type": "error", "error": str(e)})
-        except Exception:
+        except Exception as e:
             log.exception("plan stream failed")
-            yield line({"type": "error", "error": "Something went wrong while planning. Please try again."})
+            yield line({"type": "error", "error": f"Something went wrong while planning ({type(e).__name__}: {str(e)[:160]}). "
+                                                   "Please try again, and send this message to the team if it repeats."})
     return StreamingResponse(events(), media_type="application/x-ndjson")
 
 
@@ -167,6 +181,47 @@ def recommend(body: RecommendIn):
     result = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
     rec = ai.recommend(result, body.priorities)
     return {"plan": result, **rec}
+
+
+@app.post("/api/whatif")
+def what_if(body: WhatIfIn):
+    """AI reads the sentence -> code validates and applies -> code recomputes and diffs."""
+    req0 = body.request.model_dump()
+    before = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
+    eff = effective_settings(body.settings)
+    current = {**{k: v for k, v in req0.items() if k not in ("simulate_future",)},
+               **{k: eff.get(k) for k in whatif.FIELDS if whatif.FIELDS[k][0] == "setting"},
+               "meal_allowance_usd": eff["meal_per_diem_usd"], "game_date": before["game"]["date"]}
+    d = ai.whatif_interpret(body.message, body.history, before, current)
+    base = {"intent": d["intent"], "warnings": d["warnings"], "changed": False}
+    if d["intent"] == "recommend":
+        rec = ai.recommend(before, body.message)
+        return {**base, "reply": rec["recommendation"]["headline"], "recommendation": {"plan": before, **rec}}
+    if d["intent"] == "new_trip":
+        return {**base, "reply": "A different opponent or game date is a new trip. Change it on the Review step and plan again."}
+    if d["intent"] != "change" or not d["changes"]:
+        return {**base, "reply": d["reply"]}
+    try:
+        new_req, new_set, applied = whatif.apply_changes(req0, body.settings, d["changes"])
+    except PlanError as e:
+        return {**base, "reply": f"I can't apply that: {e}", "error": True}
+    if not applied:
+        return {**base, "reply": whatif.code_reply([], [])}
+    req1 = TripRequest(**new_req)
+    try:
+        after = plan(req1, new_set, _live_quiet(req1, new_set))
+    except PlanError as e:
+        return {**base, "reply": f"That change would leave no workable package, so I kept the current plan. {e}", "error": True,
+                "applied": applied}
+    rows = whatif.diff_plans(before, after)
+    out = {**base, "changed": True, "applied": applied, "diff": rows, "reply": whatif.code_reply(applied, rows),
+           "request": req1.model_dump(), "settings": new_set, "plan": after, "recommendation": None}
+    if body.recommend:
+        try:
+            out["recommendation"] = ai.recommend(after)
+        except (aivana.AivanaError, ValueError) as e:
+            out["warnings"].append(f"Could not refresh the AI recommendation: {e}")
+    return out
 
 
 @app.post("/api/memo")

@@ -1,0 +1,15 @@
+{
+ "ts": 1795274679.9374218,
+ "fetched_at": "2026-11-21 15:24 UTC",
+ "key": {
+  "q": "toledo"
+ },
+ "data": {
+  "label": "University of Toledo",
+  "city": "Toledo",
+  "state": "OH",
+  "lat": 41.657716,
+  "lon": -83.61366,
+  "source": "wikipedia"
+ }
+}

@@ -158,3 +158,33 @@ def test_wikipedia_main_campus_beats_satellite_center(monkeypatch):
     monkeypatch.setattr(live.httpx, "get", fake_get)
     g = live._wiki_campus("Upper Iowa University", "k")
     assert g["city"] == "Fayette" and g["state"] == "IA" and g["source"] == "wikipedia"
+
+
+def test_google_maps_restaurants_parse_price_ranges(monkeypatch):
+    from app import live
+    monkeypatch.setenv("SERPAPI_API_KEY", "k")
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"local_results": [
+                {"title": "Black Sheep Burritos", "type": "Mexican restaurant", "price": "$10–20", "place_id": "p1",
+                 "gps_coordinates": {"latitude": 38.42, "longitude": -82.44}, "rating": 4.6},
+                {"title": "Wendy's", "type": "Fast food restaurant", "price": "$",
+                 "gps_coordinates": {"latitude": 38.41, "longitude": -82.43}},
+                {"title": "No coords"}]}
+    monkeypatch.setattr(live.httpx, "get", lambda *a, **k: R())
+    out = live.serp_restaurants(38.42, -82.44)
+    assert [r["name"] for r in out] == ["Black Sheep Burritos", "Wendy's"]
+    assert out[0]["cuisine"] == "mexican" and out[0]["price_pp"] == 15 and not out[0]["fast_food"]
+    assert out[1]["fast_food"] and out[1]["price_pp"] == 12
+
+
+def test_restaurants_fall_back_to_openstreetmap(monkeypatch, tmp_path):
+    from app import live
+    monkeypatch.setattr(live, "CACHE", tmp_path, raising=False)
+    monkeypatch.setattr(live, "serp_restaurants", lambda la, lo: (_ for _ in ()).throw(RuntimeError("serp down")))
+    monkeypatch.setattr(live, "osm_restaurants", lambda la, lo, r: [{"name": "Diner", "cuisine": "american", "fast_food": False,
+                                                                    "lat": la, "lon": lo, "osm_url": "u"}])
+    rests, src, step = live._find_restaurants({"lat": 38.0, "lon": -82.0}, 5000)
+    assert rests[0]["name"] == "Diner" and "OpenStreetMap" in src["message"]

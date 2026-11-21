@@ -27,6 +27,7 @@ def check(name, fn):
 
 check("Aivana", lambda: aivana.generate({"prompt": "Reply with the word ok.", "max_tokens": 5, "effort": "low"})["answer"].strip())
 check("OpenRouteService route", lambda: live.ors_route(live.BGSU, venue))
+check("Google Maps restaurants (SerpApi)", lambda: f"{len(live.serp_restaurants(venue['lat'], venue['lon']))} found")
 check("OpenStreetMap restaurants", lambda: f"{len(live.osm_restaurants(venue['lat'], venue['lon'], 3000))} found")
 d = date.today() + timedelta(days=7)
 check("SerpApi Google Hotels", lambda: (lambda h: f"{len(h)} hotels, e.g. {h[0]['name']} ${h[0]['price']:.0f}" if h else "0 hotels")(

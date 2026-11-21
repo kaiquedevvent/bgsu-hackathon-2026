@@ -1,0 +1,163 @@
+{
+ "ts": 1795274739.4003386,
+ "fetched_at": "2026-11-21 15:25 UTC",
+ "key": {
+  "q": "hotels near University of Toledo, Toledo, OH",
+  "in": "2026-12-04"
+ },
+ "data": [
+  {
+   "name": "Hampton Inn & Suites Toledo/Westgate",
+   "price": 97.0,
+   "lat": 41.6829725,
+   "lon": -83.62028,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.hilton.com/en/hotels/tolwghx-hampton-suites-toledo-westgate/?SEO_id=GMB-AMER-HX-TOLWGHX"
+  },
+  {
+   "name": "Courtyard by Marriott Toledo West",
+   "price": 135.0,
+   "lat": 41.684773799999995,
+   "lon": -83.6205815,
+   "breakfast": false,
+   "rating": 4.1,
+   "url": "https://www.marriott.com/en-us/hotels/tolcw-courtyard-toledo-west/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Holiday Inn Express Toledo-Oregon by IHG",
+   "price": 85.0,
+   "lat": 41.635534,
+   "lon": -83.4733862,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.ihg.com/holidayinnexpress/hotels/us/en/oregon/tolor/hoteldetail?cm_mmc=GoogleMaps-_-EX-_-US-_-TOLOR"
+  },
+  {
+   "name": "Delta Hotels Toledo",
+   "price": 103.0,
+   "lat": 41.6165661,
+   "lon": -83.6195975,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://www.marriott.com/en-us/hotels/tolde-delta-hotels-toledo/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Hampton Inn Toledo-South/Maumee",
+   "price": 102.0,
+   "lat": 41.582439199999996,
+   "lon": -83.66606,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.hilton.com/en/hotels/tolsohx-hampton-toledo-south-maumee/?SEO_id=GMB-AMER-HX-TOLSOHX"
+  },
+  {
+   "name": "Home2 Suites By Hilton Maumee Toledo",
+   "price": 115.0,
+   "lat": 41.587753,
+   "lon": -83.66853789999999,
+   "breakfast": true,
+   "rating": 4.5,
+   "url": "https://www.hilton.com/en/hotels/tolmaht-home2-suites-maumee-toledo/?SEO_id=GMB-AMER-HT-TOLMAHT"
+  },
+  {
+   "name": "Hilton Garden Inn Toledo Perrysburg",
+   "price": 107.0,
+   "lat": 41.5279775,
+   "lon": -83.6449355,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.hilton.com/en/hotels/tolpbgi-hilton-garden-inn-toledo-perrysburg/?SEO_id=GMB-AMER-GI-TOLPBGI"
+  },
+  {
+   "name": "Hampton Inn Toledo/Oregon",
+   "price": 102.0,
+   "lat": 41.638303,
+   "lon": -83.4778556,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.hilton.com/en/hotels/toltohx-hampton-toledo-oregon/?SEO_id=GMB-AMER-HX-TOLTOHX"
+  },
+  {
+   "name": "Country Inn & Suites by Radisson, Rossford - Toledo South",
+   "price": 86.0,
+   "lat": 41.566171999999995,
+   "lon": -83.58295559999999,
+   "breakfast": true,
+   "rating": 3.8,
+   "url": "https://www.choicehotels.com/ohio/rossford/country-inn-suites-hotels/oh886?mc=llgoxxpx"
+  },
+  {
+   "name": "Courtyard by Marriott Toledo North",
+   "price": 92.0,
+   "lat": 41.7242734,
+   "lon": -83.5116819,
+   "breakfast": true,
+   "rating": 4,
+   "url": "https://www.marriott.com/en-us/hotels/tolno-courtyard-toledo-north/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Comfort Inn & Suites Maumee - Toledo (I80-90)",
+   "price": 89.0,
+   "lat": 41.587416,
+   "lon": -83.666669,
+   "breakfast": true,
+   "rating": 4,
+   "url": "https://www.choicehotels.com/ohio/maumee/comfort-inn-hotels/oh227?mc=llgoxxpx"
+  },
+  {
+   "name": "Hampton Inn & Suites Toledo-Perrysburg",
+   "price": 107.0,
+   "lat": 41.5656082,
+   "lon": -83.58171519999999,
+   "breakfast": true,
+   "rating": 4.3,
+   "url": "https://www.hilton.com/en/hotels/tolpghx-hampton-suites-toledo-perrysburg/?SEO_id=GMB-AMER-HX-TOLPGHX"
+  },
+  {
+   "name": "La Quinta Inn by Wyndham Toledo Perrysburg",
+   "price": 83.0,
+   "lat": 41.5492518,
+   "lon": -83.6058626,
+   "breakfast": true,
+   "rating": 4.2,
+   "url": "https://www.wyndhamhotels.com/laquinta/perrysburg-ohio/la-quinta-inn-toledo-perrysburg/overview?CID=LC:6ysy27krtpcrqev:52990&iata=00093796"
+  },
+  {
+   "name": "Renaissance Toledo Downtown Hotel",
+   "price": 154.0,
+   "lat": 41.652595500000004,
+   "lon": -83.5312957,
+   "breakfast": true,
+   "rating": 4.2,
+   "url": "https://www.marriott.com/en-us/hotels/tolgp-renaissance-toledo-downtown-hotel/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Courtyard by Marriott Toledo Airport Holland",
+   "price": 121.0,
+   "lat": 41.614259499999996,
+   "lon": -83.693167,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.marriott.com/en-us/hotels/tolch-courtyard-toledo-airport-holland/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Courtyard by Marriott Toledo Rossford/Perrysburg",
+   "price": 110.0,
+   "lat": 41.5656138,
+   "lon": -83.5829953,
+   "breakfast": false,
+   "rating": 4.1,
+   "url": "https://www.marriott.com/en-us/hotels/tolcr-courtyard-toledo-rossford-perrysburg/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Holiday Inn Toledo-Maumee (I-80/90) by IHG",
+   "price": 101.0,
+   "lat": 41.589141,
+   "lon": -83.6666882,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.ihg.com/holidayinn/hotels/us/en/maumee/toltd/hoteldetail?cm_mmc=GoogleMaps-_-HI-_-US-_-TOLTD"
+  }
+ ]
+}

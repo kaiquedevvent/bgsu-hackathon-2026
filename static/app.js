@@ -66,6 +66,7 @@ function go(step, push = true) {
     s.classList.toggle("clickable", state.visited.has(name) && name !== "planning" && i !== idx);
   });
   if (step === "compare") $("#stale-box").classList.toggle("hidden", !state.stale);
+  document.body.classList.toggle("wide", step === "compare");
   if (step === "approved" && state.mapArgs) setTimeout(() => drawMap(...state.mapArgs), 80);  // needs a visible container
   if (push && step !== "planning") history.pushState({ step }, "", `#${step}`);
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -79,7 +80,7 @@ async function init() {
   const meta = await api("/api/meta");
   state.meta = meta;
   const pills = [["AI (Aivana)", meta.ai_configured, "on", "no key"], ["Hotel prices", meta.live.enabled && meta.live.serpapi, "live", "estimates"],
-                 ["Routes", meta.live.enabled && meta.live.ors, "live", "estimates"], ["Restaurants", meta.live.enabled && meta.live.osm, "OpenStreetMap", "data pack"]];
+                 ["Routes", meta.live.enabled && meta.live.ors, "live", "estimates"], ["Restaurants", meta.live.enabled && (meta.live.serpapi || meta.live.osm), meta.live.serpapi ? "Google Maps" : "OpenStreetMap", "data pack"]];
   $("#status").innerHTML = pills.map(([n, on, y, no]) => `<span class="pill ${on ? "on" : "off"}">${n}: ${on ? y : no}</span>`).join("");
   $("#examples").innerHTML = EXAMPLES.map((e, i) => `<button class="chip" data-ex="${i}">Try: “${esc(e.slice(0, 50))}…”</button>`).join("");
   $$("[data-ex]").forEach((b) => b.addEventListener("click", () => { $("#free-text").value = EXAMPLES[b.dataset.ex]; }));
@@ -271,9 +272,9 @@ async function runPlanning() {
     bar.style.width = "100%"; $("#planning-title").textContent = "Done! Here are your options.";
     await sleep(700);
     Object.assign(state, { plan: result, rec: null, planKey: key, stale: false });
+    state.whatif = { history: [], undo: [] };
     state.visited.delete("approved");
-    $("#recommendation").innerHTML = "";
-    renderPlan(); go("compare");
+    renderPlan(); agentGreeting(); go("compare");
   } catch (err) {
     stop();
     $("#planning-title").textContent = "We couldn't plan this trip";
@@ -374,24 +375,128 @@ function renderCompared(c) {
     <td>${r.chosen_by.length ? `<b>team dinner (${r.chosen_by.join(", ")})</b>` : esc(r.excluded)}</td></tr>`).join("");
   $("#compared").innerHTML = `<h4>Hotels (${c.hotels.length})</h4><table class="cmp"><tr><th>Hotel</th><th>Per night</th><th>To stadium</th><th>Breakfast</th><th>Price</th><th>Used by</th></tr>${hotels}</table>
     <h4>Restaurants (${c.restaurants.length})</h4><table class="cmp"><tr><th>Restaurant</th><th>Cuisine</th><th>Per person</th><th>Drive</th><th>Use</th></tr>${rests}</table>
-    <p class="muted">Restaurant prices are estimates by type. Hotel prices marked live are public Google Hotels rates for the night before the game, not group quotes.</p>`;
+    <p class="muted">Restaurant prices per person come from Google's price range when it shows one, otherwise an estimate by type. Hotel prices marked live are public Google Hotels rates for the night before the game, not group quotes.</p>`;
 }
 
-$("#btn-recommend").addEventListener("click", async (e) => {
-  const out = $("#recommendation"); out.innerHTML = "";
-  e.target.disabled = true;
-  try {
-    const r = await withLoader($("#rec-loader"), PHRASES.rec, 2500, () =>
-      api("/api/recommend", { request: state.request, settings: state.settings, priorities: $("#priorities").value }));
+function recBubble(r) {
+  const rec = r.recommendation;
+  const b = bubble("ai", `<div class="headline">★ ${esc(rec.headline)}</div>
+    ${rec.watch_outs.length ? `<div class="muted">Check before booking:</div><ul>${rec.watch_outs.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+    <div class="muted">The cards now show my pros and cons. You decide: choose any feasible package.</div>`);
+  (r.warnings || []).forEach((w) => b.insertAdjacentHTML("beforeend", `<div class="msg warn">${esc(w)}</div>`));
+}
+async function askRecommend(label, priorities = "") {
+  await agentTurn(label, PHRASES.rec, async () => {
+    const r = await api("/api/recommend", { request: state.request, settings: state.settings, priorities });
     state.plan = r.plan; state.rec = r;
-    renderPlan();
-    const rec = r.recommendation;
-    out.innerHTML = `<div class="headline">★ ${esc(rec.headline)}</div>
-      ${rec.watch_outs.length ? `<div class="muted">Check before booking:</div><ul>${rec.watch_outs.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
-      <div class="muted">You decide: choose any feasible package.</div>`;
-    r.warnings.forEach((w) => msg(out, "warn", w));
-  } catch (err) { msg(out, "error", err.message); } finally { e.target.disabled = false; }
-});
+    renderPlan(); recBubble(r);
+    state.whatif.history.push({ role: "user", text: label }, { role: "assistant", text: r.recommendation.headline });
+  });
+}
+function agentGreeting() {
+  $("#whatif-log").innerHTML = "";
+  bubble("ai", `Hi! I've read the ${state.plan.packages.length} packages. Ask me to <b>recommend one</b>, ask a question, or try a change like <i>"what if 3 players stay home?"</i>. I never set prices: the planner recalculates every number.`);
+}
+
+// ---------- 4b: what-if chat (Level 2) ----------
+const WHATIF_CHIPS = ["What if 3 players stay home?", "What if we put 4 players per room?",
+  "What if we can't leave before 6 PM?", "Which option gives the team the most rest?"];
+state.whatif = { history: [], undo: [] };
+$("#whatif-chips").innerHTML = `<button type="button" class="chip star" data-rec>★ Recommend a package</button>`
+  + WHATIF_CHIPS.map((c) => `<button type="button" class="chip" data-ask="${esc(c)}">${esc(c)}</button>`).join("");
+$("[data-rec]").addEventListener("click", () => askRecommend("Which package do you recommend?"));
+$$("[data-ask]").forEach((b) => b.addEventListener("click", () => askWhatIf(b.dataset.ask)));
+$("#agent-fab").addEventListener("click", () => { $("#agent").classList.add("open"); $("#whatif-input").focus(); });
+$("#agent-close").addEventListener("click", () => $("#agent").classList.remove("open"));
+$("#whatif-form").addEventListener("submit", (e) => { e.preventDefault(); const v = $("#whatif-input").value.trim(); if (v) askWhatIf(v); });
+
+function bubble(who, html, cls = "") {
+  const log = $("#whatif-log");
+  log.insertAdjacentHTML("beforeend", `<div class="bubble ${who} ${cls}">${html}</div>`);
+  const el = log.lastElementChild; log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
+  return el;
+}
+function setSettingsInputs(settings) {
+  const defaults = state.meta.settings;
+  $$("[data-setting]").forEach((inp) => {
+    const key = inp.dataset.setting;
+    if (key === "meal_per_diem_usd") { inp.value = (settings.meal_per_diem_usd || defaults.meal_per_diem_usd.value)[inp.dataset.meal]; return; }
+    const v = key in settings ? settings[key] : defaults[key]?.value;
+    inp.value = v ?? "";
+  });
+}
+function adoptPlan(req, settings, plan, rec) {
+  Object.assign(state, { request: req, settings, plan, rec });
+  fillForm(req); setSettingsInputs(settings);
+  state.planKey = requestKey(); state.stale = false;
+  state.visited.delete("approved");
+  renderPlan();
+}
+function diffTable(rows) {
+  const cell = (v, st) => (st === "ok" ? money(v) : `<span class="stx">${esc(st)}</span>`);
+  return `<table class="cmp diff"><tr><th>Package</th><th>Before</th><th>After</th><th>Change</th></tr>${rows.map((r) => {
+    const ch = r.status_before === r.status_after && r.status_after !== "ok" ? ""
+      : r.delta != null && r.status_before === r.status_after ? (r.delta === 0 ? "same" : `${r.delta > 0 ? "+" : "−"}${money(Math.abs(r.delta))}`)
+      : r.status_before !== r.status_after ? `now ${esc(r.status_after)}` : "";
+    const cls = r.delta < 0 ? "down" : r.delta > 0 ? "up" : "";
+    return `<tr><td><b>${esc(r.id)}</b> · ${esc(r.name)}</td><td>${cell(r.before, r.status_before)}</td><td>${cell(r.after, r.status_after)}</td><td class="${cls}">${ch}</td></tr>`;
+  }).join("")}</table>`;
+}
+async function agentTurn(text, phrases, work) {
+  const input = $("#whatif-input"), send = $("#whatif-send"), chips = $$("#whatif-chips .chip");
+  input.value = ""; input.disabled = send.disabled = true; chips.forEach((b) => (b.disabled = true));
+  bubble("me", esc(text));
+  const wait = bubble("ai", `<span class="typing"><i></i><i></i><i></i></span> <span class="muted" id="whatif-phrase"></span>`);
+  const stop = rotate($("#whatif-phrase"), phrases, 1400);
+  try { await work(() => { stop(); wait.remove(); }); }
+  catch (err) { bubble("ai", esc(err.message), "err"); }
+  finally { stop(); wait.remove(); input.disabled = send.disabled = false; chips.forEach((b) => (b.disabled = false)); input.focus(); }
+}
+const WHATIF_PHRASES = ["Reading your message…", "Checking it against the rules…", "Recalculating the packages…", "Comparing before and after…"];
+async function askWhatIf(text) {
+  const prevRecId = state.rec?.recommendation.recommended_option_id || null;
+  await agentTurn(text, WHATIF_PHRASES, async (done) => {
+    const r = await api("/api/whatif", { request: state.request, settings: state.settings, message: text,
+                                         history: state.whatif.history, recommend: !!state.rec });
+    done();
+    state.whatif.history.push({ role: "user", text }, { role: "assistant", text: r.reply });
+    state.whatif.history = state.whatif.history.slice(-12);
+    if (r.intent === "recommend" && r.recommendation) {
+      state.rec = r.recommendation; renderPlan(); recBubble(r.recommendation); return;
+    }
+    if (!r.changed) {
+      const b = bubble("ai", esc(r.reply), r.error ? "err" : "");
+      (r.warnings || []).forEach((w) => b.insertAdjacentHTML("beforeend", `<div class="msg warn">${esc(w)}</div>`));
+      if (r.intent === "new_trip") {
+        b.insertAdjacentHTML("beforeend", `<div><button class="link" data-go="review">← Change the request</button></div>`);
+        b.querySelector("[data-go]").addEventListener("click", () => go("review"));
+      }
+      return;
+    }
+    state.whatif.undo.push({ request: state.request, settings: state.settings, plan: state.plan, rec: state.rec });
+    $$("#whatif-log [data-undo]").forEach((x) => x.remove());  // only the newest change shows Undo
+    adoptPlan(r.request, r.settings, r.plan, r.recommendation);
+    const newRecId = r.recommendation?.recommendation.recommended_option_id || null;
+    const recNote = prevRecId && newRecId ? (prevRecId === newRecId ? `<div class="muted">My pick is still <b>${esc(newRecId)}</b>.</div>`
+      : `<div class="pickchange">My pick changed: <b>${esc(prevRecId)}</b> → <b>${esc(newRecId)}</b></div>`) : "";
+    const b = bubble("ai", `${esc(r.reply)}${diffTable(r.diff)}${recNote}
+      <div class="row tight"><button class="link" data-undo>↶ Undo</button><small class="muted">Review form updated too.</small></div>`);
+    (r.warnings || []).forEach((w) => b.insertAdjacentHTML("beforeend", `<div class="msg warn">${esc(w)}</div>`));
+    b.querySelector("[data-undo]").addEventListener("click", (e) => undoWhatIf(e.target));
+  });
+}
+function undoWhatIf(btn) {
+  const prev = state.whatif.undo.pop();
+  if (!prev) return;
+  adoptPlan(prev.request, prev.settings, prev.plan, prev.rec);
+  $$("#whatif-log [data-undo]").forEach((b) => b.remove());  // only the latest change can be undone, one step at a time
+  bubble("ai", "Undone. The packages are back to how they were before that change.");
+  state.whatif.history.push({ role: "assistant", text: "The user undid the last change." });
+  if (state.whatif.undo.length) {
+    const last = bubble("ai", `<button class="link" data-undo>↶ Undo the change before that too</button>`);
+    last.querySelector("[data-undo]").addEventListener("click", (e) => undoWhatIf(e.target));
+  }
+}
 
 // ---------- 5: trip plan (nothing is booked) ----------
 async function choose(id, btn) {
@@ -403,7 +508,7 @@ async function choose(id, btn) {
     renderTripPlan(r);
     go("approved");
     streamMemo(id);
-  } catch (err) { msg($("#recommendation"), "error", err.message); } finally { btn.disabled = false; }
+  } catch (err) { bubble("ai", esc(err.message), "err"); $("#agent").classList.add("open"); } finally { btn.disabled = false; }
 }
 
 function gmaps(lat, lon) { return `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`; }
