@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date, datetime
 
-from . import aivana, datapack
+from . import aivana, datapack, dates
 from .engine import summary_for_model
 
 # ---------- Step 1: parse the request ----------
@@ -17,33 +18,36 @@ PARSE_SCHEMA = {
     "additionalProperties": False,
     "properties": {
         "opponent": {"type": "string", "description": "Opponent school as written, e.g. 'Bradley'. Empty if not stated."},
-        "date": {"type": "string", "description": "Game date YYYY-MM-DD if stated, else empty."},
+        "date": {"type": "string", "description": "Game date YYYY-MM-DD. If the year is missing, use the next upcoming date after today. Empty if not stated."},
+        "kickoff_local": {"type": "string", "description": "Kickoff time HH:MM (24h) local to the venue if stated, else empty."},
         "players": {"type": "integer", "description": "Number of players traveling. 0 if not stated."},
         "coaches": {"type": "integer", "description": "Number of coaches. 0 if not stated."},
         "staff": {"type": "integer", "description": "Number of other staff. 0 if not stated."},
-        "earliest_departure": {"type": "string", "description": "Earliest departure as YYYY-MM-DDTHH:MM (origin local time) if stated, else empty."},
+        "earliest_departure": {"type": "string", "description": "Earliest departure as YYYY-MM-DDTHH:MM (Bowling Green time) if stated, resolved relative to the game date (e.g. 'Friday' = the Friday before the game). Else empty."},
         "budget_cap_usd": {"type": "number", "description": "Total budget cap if stated, else 0."},
         "lodging_cap_per_night_usd": {"type": "number", "description": "Max price per hotel room per night if stated, else 0."},
         "no_fast_food": {"type": "boolean"},
         "preferred_cuisines": {"type": "array", "items": {"type": "string"}},
         "breakfast_included": {"type": "boolean", "description": "True only if the user asks for hotel breakfast."},
         "missing": {"type": "array", "items": {"type": "string"}, "description": "Names of required fields the text did not state."},
+        "not_supported": {"type": "array", "items": {"type": "string"},
+                          "description": "Requests in the text that do not fit any field above (e.g. 'stay 9 days'), in a few words each."},
     },
-    "required": ["opponent", "date", "players", "coaches", "staff", "earliest_departure", "budget_cap_usd",
-                 "lodging_cap_per_night_usd", "no_fast_food", "preferred_cuisines", "breakfast_included", "missing"],
+    "required": ["opponent", "date", "kickoff_local", "players", "coaches", "staff", "earliest_departure", "budget_cap_usd",
+                 "lodging_cap_per_night_usd", "no_fast_food", "preferred_cuisines", "breakfast_included", "missing", "not_supported"],
 }
 
 PARSE_SYSTEM = (
     "You extract a sports team travel request into JSON. Copy only what the text states. "
     "Never invent numbers, dates, prices or names. Use 0 or an empty string when something is not stated, "
-    "and list it in 'missing'. Resolve dates using the team schedule provided. "
+    "and list it in 'missing'. List anything you could not place in a field in 'not_supported'. "
     "Times are local to Bowling Green, Ohio unless the text says otherwise."
 )
 
 
-def _schedule_context() -> str:
-    games = datapack.load()["schedule"]
-    return "; ".join(f"{g['date']} at {g['opponent']} ({g['city']})" for g in games)
+def _context() -> str:
+    venues = ", ".join(f"{v['opponent']} ({v['city']}, {v['state']})" for v in datapack.load()["venues"])
+    return f"Today is {dates.today():%A, %Y-%m-%d}. Known opponents: {venues}."
 
 
 def parse_request(text: str) -> dict:
@@ -52,7 +56,7 @@ def parse_request(text: str) -> dict:
         raise ValueError("Write the trip request first.")
     if len(text) > 2000:
         raise ValueError("The request is too long (max 2,000 characters).")
-    prompt = f"Team schedule (2026 season): {_schedule_context()}\n\nTrip request:\n\"\"\"{text}\"\"\""
+    prompt = f"{_context()}\n\nTrip request:\n\"\"\"{text}\"\"\""
     res = aivana.structured(prompt, PARSE_SYSTEM, PARSE_SCHEMA, max_tokens=500, effort="low")
     d = res["data"]
 
@@ -60,11 +64,12 @@ def parse_request(text: str) -> dict:
     warnings = []
     req = {
         "opponent": d.get("opponent", "").strip(),
-        "date": d.get("date") or None,
+        "date": _iso_date(d.get("date")),
+        "kickoff_local": _hhmm(d.get("kickoff_local")),
         "players": max(0, int(d.get("players", 0))),
         "coaches": max(0, int(d.get("coaches", 0))),
         "staff": max(0, int(d.get("staff", 0))),
-        "earliest_departure": d.get("earliest_departure") or None,
+        "earliest_departure": _iso_minutes(d.get("earliest_departure")),
         "budget_cap_usd": d.get("budget_cap_usd") or None,
         "lodging_cap_per_night_usd": d.get("lodging_cap_per_night_usd") or None,
         "preferences": {
@@ -81,16 +86,49 @@ def parse_request(text: str) -> dict:
         v = req[field]
         if v and not re.search(rf"\b{int(v):,}\b|\b{int(v)}\b", text):
             warnings.append(f"'{field} = {v:,.0f}' does not appear in your text. Please check it.")
-    game = datapack.find_game(req["opponent"], req["date"]) if req["opponent"] else None
-    if game:
-        req["opponent"], req["date"] = game["opponent"], game["date"]
-    else:
-        warnings.append("No matching game in the schedule. Pick the opponent from the list.")
-    missing = list(d.get("missing", []))
+    venue = datapack.find_venue(req["opponent"])
+    if venue:
+        req["opponent"] = venue["opponent"]  # canonical name; the date is never replaced
+    elif req["opponent"]:
+        warnings.append(f"FalconAway does not know where '{req['opponent']}' plays yet. Pick the opponent from the list.")
+    if d.get("date") and not req["date"]:
+        warnings.append(f"Could not read the game date '{d['date']}'. Please enter it.")
+    if req["date"]:
+        gd = date.fromisoformat(req["date"])
+        if gd < dates.today():
+            warnings.append(f"{gd:%a %b %d, %Y} is in the past. You can simulate it on the next equivalent date.")
+        if req["earliest_departure"] and req["earliest_departure"][:10] > req["date"]:
+            warnings.append("The earliest departure is after the game date. Please check it.")
+    for item in d.get("not_supported", [])[:5]:
+        warnings.append(f"FalconAway cannot plan this yet: {item}. The packages assume a return right after the game.")
+    # Only required fields count as "missing"; caps and preferences are optional.
+    missing = [m for m in d.get("missing", []) if m in ("opponent", "date", "players", "coaches", "staff")]
     if not req["players"] and "players" not in missing:
         missing.append("players")
     return {"request": req, "missing": missing, "warnings": warnings,
             "usage": res["usage"], "request_id": res["request_id"]}
+
+
+def _iso_date(v):
+    try:
+        return date.fromisoformat(str(v)[:10]).isoformat() if v else None
+    except ValueError:
+        return None
+
+
+def _hhmm(v):
+    try:
+        return datetime.strptime(str(v)[:5], "%H:%M").strftime("%H:%M") if v else None
+    except ValueError:
+        return None
+
+
+def _iso_minutes(v):
+    """Normalize to YYYY-MM-DDTHH:MM (what the form's datetime input accepts)."""
+    try:
+        return datetime.fromisoformat(str(v).replace(" ", "T")).strftime("%Y-%m-%dT%H:%M") if v else None
+    except ValueError:
+        return None
 
 
 # ---------- Step 2: recommend one package ----------
@@ -100,7 +138,8 @@ RECOMMEND_SYSTEM = (
     "Use only the facts in the JSON. Do not add prices, distances, availability or rules that are not in it. "
     "Recommend exactly one feasible package and explain tradeoffs for every package, referring to packages by ID. "
     "Weigh player rest and game readiness, schedule risk, budget and policy issues. "
-    "If you mention money, use only the total_usd values given. Keep each pro and con under 15 words."
+    "If you mention money, use only the dollar values given. Keep each pro and con under 15 words. "
+    "For a package that is not feasible, say what would make it work (would_work_with)."
 )
 
 
@@ -154,6 +193,8 @@ def recommend(result: dict, priorities: str = "") -> dict:
         if p["id"] not in seen:
             d["options"].append({"id": p["id"], "pros": [], "cons": ["(The AI gave no explanation for this package.)"]})
     known = {v for p in pkgs for v in p["costs_usd"].values()}
+    known |= {p["total_with_fix_usd"] for p in pkgs if p.get("total_with_fix_usd")}
+    known |= {x.get("extra_cost_usd", 0) for p in pkgs for x in p.get("fixes", [])}
     texts = [d["headline"], *d["watch_outs"], *(s for o in d["options"] for s in o["pros"] + o["cons"])]
     for t in texts:
         for m in MONEY.findall(t):
@@ -161,3 +202,38 @@ def recommend(result: dict, priorities: str = "") -> dict:
             if not any(abs(amount - k) <= 1 for k in known):
                 warnings.append(f"The AI mentioned ${m}, which the app did not compute. Trust the cost table.")
     return {"recommendation": d, "warnings": warnings, "usage": res["usage"], "request_id": res["request_id"]}
+
+
+# ---------- Step 3 (Level 2): streamed trip memo for the approver ----------
+
+MEMO_SYSTEM = (
+    "You write a short trip memo that BGSU athletics staff will send to the person who approves team travel. "
+    "Use only the facts in the JSON. Do not add prices, times, names or rules that are not in it, and do not do new math. "
+    "Format in Markdown with these headings: Summary, Itinerary, Estimated costs, Policies and checks, Next steps. "
+    "Say clearly that nothing has been booked and that costs are estimates. Maximum 230 words."
+)
+
+
+def memo_facts(result: dict, pkg: dict) -> dict:
+    return {
+        "game": {k: result["game"][k] for k in ("opponent", "venue", "city", "state", "date", "kickoff_local", "simulated")},
+        "travelers": result["travelers"],
+        "package": {"id": pkg["id"], "name": pkg["name"], "timeline": {k: v for k, v in pkg["timeline"].items() if k != "iso"},
+                    "bus": f"{pkg['transport']['count']} x {pkg['transport']['vendor']} {pkg['transport']['vehicle_type']} (BGSU-approved vendor)",
+                    "hotel": ({"name": pkg["lodging"]["name"], "rooms": pkg["lodging"]["rooms"]["total"],
+                               "price_per_night_usd": pkg["lodging"]["price_per_night_usd"],
+                               "price_source": pkg["lodging"]["price_source"]} if pkg["lodging"] else None),
+                    "meals": [f"{m['meal']} {m['time']} ({'team dinner at ' + m['group']['name'] if m.get('group') else 'per diem'})"
+                              for m in pkg["meals"]],
+                    "costs_usd": pkg["costs_usd"]},
+        "notices": [f["message"] for f in pkg["flags"] + result["trip_flags"]
+                    if f["level"] in ("warning", "info") and f["code"] != "DATA-SOURCE"][:8],
+        "next_steps": ["Request a firm quote from the charter vendor", "Ask the hotel for a group rate",
+                       "Register the trip under the BGSU Student Travel Policy", "Pay with the BGSU PCard; keep dated quotes"],
+    }
+
+
+def memo_stream(result: dict, pkg: dict):
+    body = {"prompt": "Trip facts:\n" + json.dumps(memo_facts(result, pkg), separators=(",", ":")),
+            "system": MEMO_SYSTEM, "max_tokens": 700}
+    yield from aivana.stream(body)

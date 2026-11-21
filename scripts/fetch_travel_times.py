@@ -49,8 +49,9 @@ def main():
         sys.exit("Set ORS_API_KEY first (free key at openrouteservice.org).")
 
     today = dt.date.today().isoformat()
-    with open(DATA / "schedule.csv") as f:
-        games = [g for g in csv.DictReader(f) if g["scenario"] == "main"]
+    with open(DATA / "venues.csv") as f:
+        games = [{"game_id": v["venue_id"], "venue_address": v["address"], "venue": v["venue"], "city": v["city"],
+                  "state": v["state"]} for v in csv.DictReader(f)]
     with open(DATA / "hotels.csv") as f:
         hotels = list(csv.DictReader(f))
 

@@ -1,0 +1,306 @@
+"""Live data: real route (OpenRouteService), hotel prices (SerpApi Google Hotels) and
+restaurants (OpenStreetMap Overpass). Every call is cached on disk; if an API fails or a key
+is missing, the app falls back to the cache, then to the data pack, and says so.
+
+gather() is a generator of progress events; its return value is the `live` dict for engine.plan().
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import math
+import os
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+
+from . import datapack
+
+log = logging.getLogger("live")
+CACHE = Path(__file__).resolve().parent.parent / "data" / "cache"
+ORS = "https://api.openrouteservice.org"
+SERP = "https://serpapi.com/search.json"
+OVERPASS = "https://overpass-api.de/api/interpreter"
+BGSU = {"name": "Bowling Green State University, Bowling Green, OH 43403", "lat": 41.3784, "lon": -83.6366}
+UA = {"User-Agent": "FalconAway/1.0 (BGSU Hackathon 2026 student project)"}
+
+
+def enabled() -> bool:
+    return os.environ.get("LIVE_DATA", "1") != "0"
+
+
+# ---------- cache ----------
+
+def _cache_get(kind: str, key: dict, ttl_h: float, allow_stale=False):
+    p = CACHE / f"{kind}_{hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]}.json"
+    if not p.exists():
+        return None
+    obj = json.loads(p.read_text(encoding="utf-8"))
+    age_h = (time.time() - obj["ts"]) / 3600
+    if age_h <= ttl_h or allow_stale:
+        obj["stale"] = age_h > ttl_h
+        return obj
+    return None
+
+
+def _cache_put(kind: str, key: dict, data):
+    CACHE.mkdir(parents=True, exist_ok=True)
+    p = CACHE / f"{kind}_{hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]}.json"
+    p.write_text(json.dumps({"ts": time.time(), "fetched_at": _now(), "key": key, "data": data}, indent=1), encoding="utf-8")
+
+
+def _now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _cached_call(kind, key, ttl_h, fn):
+    """Fresh cache -> API -> stale cache. Returns (data, note) or raises the API error if nothing works."""
+    hit = _cache_get(kind, key, ttl_h)
+    if hit:
+        return hit["data"], f"cached {hit['fetched_at']}"
+    try:
+        data = fn()
+        _cache_put(kind, key, data)
+        return data, f"live {_now()}"
+    except Exception as e:
+        stale = _cache_get(kind, key, ttl_h, allow_stale=True)
+        if stale:
+            log.warning("%s failed (%s); using stale cache", kind, e)
+            return stale["data"], f"cached {stale['fetched_at']} (live call failed)"
+        raise
+
+
+# ---------- providers ----------
+
+def ors_route(a: dict, b: dict) -> dict:
+    key = os.environ.get("ORS_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("ORS_API_KEY not set")
+    r = httpx.post(f"{ORS}/v2/directions/driving-car", headers={"Authorization": key, **UA}, timeout=25,
+                   json={"coordinates": [[a["lon"], a["lat"]], [b["lon"], b["lat"]]]})
+    r.raise_for_status()
+    summ = r.json()["routes"][0]["summary"]
+    return {"distance_mi": round(summ["distance"] / 1609.344, 1), "drive_min": round(summ["duration"] / 60)}
+
+
+def ors_geocode(text: str) -> dict:
+    key = os.environ.get("ORS_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("ORS_API_KEY not set")
+    r = httpx.get(f"{ORS}/geocode/search", headers=UA, timeout=20,
+                  params={"api_key": key, "text": text, "size": 1, "boundary.country": "US"})
+    r.raise_for_status()
+    feats = r.json().get("features", [])
+    if not feats:
+        raise RuntimeError(f"address not found: {text}")
+    lon, lat = feats[0]["geometry"]["coordinates"]
+    return {"lat": lat, "lon": lon}
+
+
+def ors_matrix(origin: dict, points: list[dict]) -> list[dict]:
+    """Driving minutes/miles from origin to each point (one API call)."""
+    key = os.environ.get("ORS_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("ORS_API_KEY not set")
+    locs = [[origin["lon"], origin["lat"]]] + [[p["lon"], p["lat"]] for p in points]
+    r = httpx.post(f"{ORS}/v2/matrix/driving-car", headers={"Authorization": key, **UA}, timeout=25,
+                   json={"locations": locs, "sources": [0], "destinations": list(range(1, len(locs))),
+                         "metrics": ["duration", "distance"], "units": "mi"})
+    r.raise_for_status()
+    d = r.json()
+    return [{"minutes": round((dur or 0) / 60, 1), "miles": round(dist or 0, 1)}
+            for dur, dist in zip(d["durations"][0], d["distances"][0])]
+
+
+def serp_hotels(query: str, check_in: date, check_out: date) -> list[dict]:
+    key = os.environ.get("SERPAPI_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("SERPAPI_API_KEY not set")
+    r = httpx.get(SERP, timeout=40, params={
+        "engine": "google_hotels", "q": query, "check_in_date": check_in.isoformat(),
+        "check_out_date": check_out.isoformat(), "adults": 2, "currency": "USD", "gl": "us", "hl": "en",
+        "api_key": key})
+    r.raise_for_status()
+    body = r.json()
+    if body.get("error"):
+        raise RuntimeError(body["error"])
+    out = []
+    for p in body.get("properties", []):
+        if p.get("type") and p["type"] != "hotel":  # skip vacation rentals
+            continue
+        price = (p.get("rate_per_night") or {}).get("extracted_lowest")
+        gps = p.get("gps_coordinates") or {}
+        if not price or "latitude" not in gps:
+            continue
+        amen = " ".join(p.get("amenities", [])).lower()
+        out.append({"name": p.get("name", "Hotel"), "price": float(price), "lat": gps["latitude"],
+                    "lon": gps["longitude"], "breakfast": "breakfast" in amen,
+                    "rating": p.get("overall_rating"), "url": p.get("link") or ""})
+    return out
+
+
+FAST = ("burger", "sandwich", "chicken", "fast", "hot_dog", "donut", "coffee")
+
+
+def osm_restaurants(lat: float, lon: float, radius_m: int) -> list[dict]:
+    q = (f'[out:json][timeout:25];(node["amenity"~"^(restaurant|fast_food)$"]["name"](around:{radius_m},{lat},{lon});'
+         f'way["amenity"~"^(restaurant|fast_food)$"]["name"](around:{radius_m},{lat},{lon}););out center 80;')
+    r = httpx.post(OVERPASS, data={"data": q}, headers=UA, timeout=40)
+    r.raise_for_status()
+    out = []
+    for el in r.json().get("elements", []):
+        t = el.get("tags", {})
+        la, lo = el.get("lat") or el.get("center", {}).get("lat"), el.get("lon") or el.get("center", {}).get("lon")
+        if not la:
+            continue
+        cuisine = t.get("cuisine", "").replace(";", ", ") or ("fast food" if t.get("amenity") == "fast_food" else "american")
+        chain = bool(t.get("brand") or t.get("brand:wikidata"))
+        fast = t.get("amenity") == "fast_food" or any(k in cuisine for k in FAST) or (chain and "pizza" in cuisine)
+        out.append({"name": t["name"], "cuisine": cuisine, "fast_food": fast, "lat": la, "lon": lo,
+                    "osm_url": f"https://www.openstreetmap.org/{el['type']}/{el['id']}"})
+    return out
+
+
+# ---------- helpers ----------
+
+def _haversine_mi(a, b):
+    r = 3958.8
+    p1, p2 = math.radians(a["lat"]), math.radians(b["lat"])
+    dp, dl = p2 - p1, math.radians(b["lon"] - a["lon"])
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(h))
+
+
+def _estimate_minutes(a, b):
+    """Fallback: straight line x 1.3 road factor at 25 mph urban speed."""
+    return round(_haversine_mi(a, b) * 1.3 / 25 * 60, 1)
+
+
+def _price_for(cuisine: str, fast: bool, table: dict) -> float:
+    if fast:
+        return table["fast_food"]
+    for k, v in table.items():
+        if k != "default" and k.replace("_", " ") in cuisine.replace("_", " "):
+            return v
+    return table["default"]
+
+
+def _step(id_, status, message, **extra):
+    return {"type": "step", "id": id_, "status": status, "message": message, **extra}
+
+
+# ---------- orchestrator ----------
+
+def gather(game: dict, eff_date: date, n_people: int):
+    """Yield progress events; return dict(route, hotels, restaurants, sources)."""
+    s = datapack.load()["settings"]
+    live = {"sources": []}
+    venue = {"name": game.get("venue_address") or f"{game['venue']}, {game['city']}, {game['state']}",
+             "lat": float(game["venue_lat"]) if game.get("venue_lat") else None,
+             "lon": float(game["venue_lon"]) if game.get("venue_lon") else None}
+    today = date.today().isoformat()
+
+    vid = game.get("venue_game_id", game["game_id"])
+
+    # 0) Venue coordinates (geocoded once if the data pack has none)
+    if venue["lat"] is not None:
+        live["venue"] = {"lat": venue["lat"], "lon": venue["lon"]}
+    if venue["lat"] is None:
+        try:
+            pt, _ = _cached_call("geocode", {"q": venue["name"]}, 24 * 365, lambda: ors_geocode(venue["name"]))
+            venue.update(pt)
+            live["venue"] = pt
+        except Exception as e:
+            log.warning("geocode failed: %s", e)
+
+    # 1) Route BGSU -> venue
+    yield _step("route", "running", f"Mapping the route from Bowling Green to {game['city']}")
+    try:
+        if venue["lat"] is None:
+            raise RuntimeError("venue coordinates missing")
+        data, note = _cached_call("route", {"to": vid}, 24 * 30, lambda: ors_route(BGSU, venue))
+        live["route"] = {**data, "source": "openrouteservice"}
+        live["sources"].append({"live": True, "message": f"Route: OpenRouteService ({note}).", "url": "https://openrouteservice.org"})
+        yield _step("route", "done", f"{data['distance_mi']:.0f} mi, about {data['drive_min'] / 60:.1f} h each way")
+    except Exception as e:
+        if not datapack.travel_leg("BGSU", vid) and venue["lat"] is not None:
+            miles = _haversine_mi(BGSU, venue) * 1.2
+            live["route"] = {"distance_mi": round(miles), "drive_min": round(miles / 55 * 60), "source": "estimate (straight line)"}
+        live["sources"].append({"live": False, "message": f"Route: estimate (OpenRouteService unavailable: {e})."})
+        yield _step("route", "fallback", "Using an estimated route")
+
+    # 2) Hotels with real prices (night before the game)
+    check_in, check_out = eff_date - timedelta(days=1), eff_date
+    yield _step("hotels", "running", f"Searching hotels near {game['venue']} for {check_in:%a %b %d}")
+    hotels_raw = []
+    try:
+        query = f"hotels near {venue['name']}"
+        hotels_raw, note = _cached_call("hotels", {"q": query, "in": check_in.isoformat()}, 12,
+                                        lambda: serp_hotels(query, check_in, check_out))
+        if not hotels_raw:
+            raise RuntimeError("no priced hotels returned")
+        live["sources"].append({"live": True, "message": f"Hotel prices: Google Hotels via SerpApi for {check_in:%b %d} ({note}). Public rates, not group quotes.",
+                                "url": "https://serpapi.com/google-hotels-api"})
+        yield _step("hotels", "done", f"{len(hotels_raw)} hotels with live prices")
+    except Exception as e:
+        live["sources"].append({"live": False, "message": f"Hotels: data pack estimates (SerpApi unavailable: {e})."})
+        yield _step("hotels", "fallback", "Using stored hotel estimates")
+
+    # 3) Restaurants near the venue
+    yield _step("restaurants", "running", f"Looking for restaurants that can feed {n_people} people")
+    rests_raw = []
+    try:
+        if venue["lat"] is None:
+            raise RuntimeError("venue coordinates missing")
+        radius = int(s["restaurant_search_radius_m"])
+        rests_raw, note = _cached_call("restaurants", {"lat": venue["lat"], "lon": venue["lon"], "r": radius}, 24 * 7,
+                                       lambda: osm_restaurants(venue["lat"], venue["lon"], radius))
+        if not rests_raw:
+            raise RuntimeError("no restaurants found")
+        live["sources"].append({"live": True, "message": f"Restaurants: OpenStreetMap ({note}). Prices per person are estimates by type.",
+                                "url": "https://www.openstreetmap.org/copyright"})
+        yield _step("restaurants", "done", f"{len(rests_raw)} restaurants nearby")
+    except Exception as e:
+        live["sources"].append({"live": False, "message": f"Restaurants: data pack placeholders (OpenStreetMap unavailable: {e})."})
+        yield _step("restaurants", "fallback", "Using stored restaurant options")
+
+    # 4) Travel times venue -> hotels / restaurants
+    if (hotels_raw or rests_raw) and venue["lat"] is not None:
+        yield _step("times", "running", "Measuring drive times to the stadium")
+        rests_raw = sorted(rests_raw, key=lambda r: _haversine_mi(venue, r))[:20]
+        points = hotels_raw + rests_raw
+        try:
+            key = {"v": vid, "pts": [[round(p["lat"], 5), round(p["lon"], 5)] for p in points]}
+            times, note = _cached_call("matrix", key, 24 * 30, lambda: ors_matrix(venue, points))
+            src = "openrouteservice"
+            yield _step("times", "done", f"Drive times for {len(points)} places")
+        except Exception:
+            times = [{"minutes": _estimate_minutes(venue, p), "miles": round(_haversine_mi(venue, p) * 1.3, 1)} for p in points]
+            src = "estimate (straight line x 1.3)"
+            live["sources"].append({"live": False, "message": "Drive times to hotels/restaurants: straight-line estimate (OpenRouteService unavailable)."})
+            yield _step("times", "fallback", "Estimated drive times from map distance")
+        for p, t in zip(points, times):
+            p["minutes"], p["miles"] = t["minutes"], t["miles"]
+        if hotels_raw:
+            live["hotels"] = [{
+                "hotel_id": f"L{i + 1:02d}", "name": h["name"], "city": game["city"],
+                "distance_to_venue_mi": h["miles"], "travel_min_to_venue": h["minutes"],
+                "breakfast_included": "true" if h["breakfast"] else "false",
+                "price_per_night_usd": h["price"], "price_source": "serpapi_google_hotels",
+                "price_date": today, "time_source": src, "url": h["url"], "rating": h.get("rating"),
+                "lat": h["lat"], "lon": h["lon"],
+            } for i, h in enumerate(hotels_raw)]
+        if rests_raw:
+            table = s["restaurant_price_estimates_usd"]
+            live["restaurants"] = [{
+                "restaurant_id": f"O{i + 1:02d}", "name": r["name"], "cuisine": r["cuisine"],
+                "fast_food": "true" if r["fast_food"] else "false",
+                "price_per_person_usd": _price_for(r["cuisine"].lower(), r["fast_food"], table),
+                "group_capacity": "", "reservation_required": "true",
+                "travel_min_from_downtown": r["minutes"], "price_source": "estimate_by_type",
+                "price_date": today, "origin": "openstreetmap", "url": r["osm_url"], "lat": r["lat"], "lon": r["lon"],
+            } for i, r in enumerate(rests_raw)]
+    return live

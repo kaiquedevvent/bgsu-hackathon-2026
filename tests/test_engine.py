@@ -4,7 +4,8 @@ from app.engine import PlanError, TripRequest, effective_settings, plan
 
 
 def req(**kw):
-    base = dict(opponent="Bradley", players=26, coaches=3, staff=2, earliest_departure="2026-10-02T14:00")
+    base = dict(opponent="Bradley", date="2026-10-03", kickoff_local="19:00", players=26, coaches=3, staff=2,
+                earliest_departure="2026-10-02T14:00")
     base.update(kw)
     return TripRequest(**base)
 
@@ -50,10 +51,30 @@ def test_group_dinner_replaces_per_diem_in_package_c():
     assert any(f["code"] == "BGSU-GROUP-MEAL-NO-PER-DIEM" for f in c["flags"])
 
 
-def test_lodging_cap_can_make_overnight_packages_infeasible():
-    b = by_id(plan(req(lodging_cap_per_night_usd=50)))["B"]
-    assert b["feasible"] is False
-    assert any(f["code"] == "NO-HOTEL" for f in b["flags"])
+def test_when_nothing_works_the_app_refuses_and_explains_the_fixes():
+    with pytest.raises(PlanError, match="Raise the lodging cap"):
+        plan(req(lodging_cap_per_night_usd=50))
+
+
+def test_departure_after_the_game_is_rejected():
+    with pytest.raises(PlanError, match="before the game"):
+        plan(req(earliest_departure="2026-10-05T14:00"))
+
+
+def test_same_day_option_is_kept_only_with_a_priced_fix():
+    a = by_id(plan(req()))["A"]
+    assert not a["feasible"] and a["fixable"]
+    assert a["fixes"][0]["label"].startswith("Add a relief driver") and a["fixes"][0]["extra_cost_usd"] > 0
+    assert a["total_with_fix_usd"] > a["costs_usd"]["total"]
+
+
+def test_badges_and_compared_lists():
+    r = plan(req())
+    badges = {b for p in r["packages"] for b in p["badges"]}
+    assert {"Cheapest", "Closest hotel"} <= badges
+    assert all(not p["badges"] for p in r["packages"] if not p["feasible"])
+    assert r["compared"]["hotels"] and any(h["chosen_by"] for h in r["compared"]["hotels"])
+    assert "right after the game" in r["return_policy"]
 
 
 def test_budget_cap_flags_over_budget():
@@ -81,3 +102,15 @@ def test_settings_guardrails():
 def test_only_bgsu_approved_vehicles_are_used():
     for p in plan(req())["packages"]:
         assert p["transport"]["vendor"] != "Groome Transportation (BGSU Shuttle)"  # 50-mile radius
+
+
+def test_any_future_date_keeps_the_users_date_and_flags_assumed_kickoff():
+    r = plan(req(date="2026-12-05", kickoff_local=None, earliest_departure="2026-12-04T14:00"))
+    assert r["game"]["date"] == "2026-12-05" and not r["game"]["simulated"]
+    assert r["game"]["kickoff_assumed"]
+    assert any(f["code"] == "KICKOFF-ASSUMED" for f in r["trip_flags"])
+
+
+def test_missing_date_is_a_clear_error():
+    with pytest.raises(PlanError, match="date"):
+        plan(req(date=None))

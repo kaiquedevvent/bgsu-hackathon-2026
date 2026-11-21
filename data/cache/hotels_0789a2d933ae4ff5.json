@@ -1,0 +1,163 @@
+{
+ "ts": 1795248773.1483295,
+ "fetched_at": "2026-11-21 08:12 UTC",
+ "key": {
+  "q": "hotels near Bradley University, 1501 W Bradley Ave, Peoria, IL 61625",
+  "in": "2026-12-30"
+ },
+ "data": [
+  {
+   "name": "Four Points by Sheraton Peoria",
+   "price": 67.0,
+   "lat": 40.695324899999996,
+   "lon": -89.58998539999999,
+   "breakfast": true,
+   "rating": 3.4,
+   "url": "https://www.marriott.com/en-us/hotels/piafp-four-points-peoria/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Holiday Inn Express & Suites East Peoria - Riverfront, an IHG Hotel",
+   "price": 115.0,
+   "lat": 40.6828366,
+   "lon": -89.57920170000001,
+   "breakfast": true,
+   "rating": 4.6,
+   "url": "https://www.ihg.com/holidayinnexpress/hotels/us/en/east-peoria/piaep/hoteldetail/rooms"
+  },
+  {
+   "name": "Courtyard by Marriott Peoria",
+   "price": 93.0,
+   "lat": 40.7369416,
+   "lon": -89.62466239999999,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://www.marriott.com/en-us/hotels/piacy-courtyard-peoria/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Staybridge Suites Peoria-Downtown by IHG",
+   "price": 128.0,
+   "lat": 40.6930069,
+   "lon": -89.59696459999999,
+   "breakfast": true,
+   "rating": 3.7,
+   "url": "https://www.ihg.com/staybridge/hotels/us/en/peoria/piadt/hoteldetail?cm_mmc=GoogleMaps-_-SB-_-US-_-PIADT"
+  },
+  {
+   "name": "Embassy Suites by Hilton East Peoria Riverfront Hotel & Conference Center",
+   "price": 149.0,
+   "lat": 40.683465299999995,
+   "lon": -89.5904669,
+   "breakfast": true,
+   "rating": 4.4,
+   "url": "https://www.hilton.com/en/hotels/piaeses-embassy-suites-east-peoria-riverfront-hotel-and-conference-center/?SEO_id=GMB-AMER-ES-PIAESES"
+  },
+  {
+   "name": "Peoria Marriott Pere Marquette",
+   "price": 143.0,
+   "lat": 40.6939,
+   "lon": -89.59225719999999,
+   "breakfast": true,
+   "rating": 4.2,
+   "url": "https://www.marriott.com/en-us/hotels/piamc-peoria-marriott-pere-marquette/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Hampton Inn by Hilton East Peoria",
+   "price": 142.0,
+   "lat": 40.6823914,
+   "lon": -89.5922764,
+   "breakfast": true,
+   "rating": 4.7,
+   "url": "https://www.hilton.com/en/hotels/piawshx-hampton-east-peoria/?SEO_id=GMB-AMER-HX-PIAWSHX"
+  },
+  {
+   "name": "Holiday Inn & Suites East Peoria by IHG",
+   "price": 140.0,
+   "lat": 40.6729766,
+   "lon": -89.5877641,
+   "breakfast": true,
+   "rating": 4.4,
+   "url": "https://www.ihg.com/holidayinn/hotels/us/en/east-peoria/piaws/hoteldetail?cm_mmc=GoogleMaps-_-HI-_-US-_-PIAWS"
+  },
+  {
+   "name": "Comfort Suites Peoria I-74",
+   "price": 81.0,
+   "lat": 40.734797,
+   "lon": -89.622179,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://www.choicehotels.com/illinois/peoria/comfort-suites-hotels/il081?mc=llgoxxpx"
+  },
+  {
+   "name": "Country Inn & Suites by Radisson, Peoria North, IL",
+   "price": 79.0,
+   "lat": 40.7753103,
+   "lon": -89.67642479999999,
+   "breakfast": true,
+   "rating": 4,
+   "url": "https://www.choicehotels.com/illinois/peoria/country-inn-suites-hotels/il706?mc=llgoxxpx"
+  },
+  {
+   "name": "Residence Inn by Marriott Peoria",
+   "price": 103.0,
+   "lat": 40.7370798,
+   "lon": -89.625687,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.marriott.com/en-us/hotels/piail-residence-inn-peoria/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "Quality Inn & Suites Peoria North",
+   "price": 71.0,
+   "lat": 40.7393237,
+   "lon": -89.6218324,
+   "breakfast": true,
+   "rating": 3.9,
+   "url": "https://www.choicehotels.com/illinois/peoria/quality-inn-hotels/il455?mc=llgoxxpx"
+  },
+  {
+   "name": "Best Western Plus Peoria",
+   "price": 96.0,
+   "lat": 40.671426499999995,
+   "lon": -89.57621139999999,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.bestwestern.com/en_US/book/hotel-rooms.14202.html?iata=00171880&ssob=BLBWI0004G&cid=BLBWI0004G:googlelt:gmb:14202"
+  },
+  {
+   "name": "Cornerstone Inn",
+   "price": 75.0,
+   "lat": 40.7039464,
+   "lon": -89.4067109,
+   "breakfast": true,
+   "rating": 4.8,
+   "url": "http://www.cornerstoneinnbnb.com/"
+  },
+  {
+   "name": "Fairfield by Marriott Inn & Suites Peoria East",
+   "price": 116.0,
+   "lat": 40.6722088,
+   "lon": -89.57645869999999,
+   "breakfast": true,
+   "rating": 4.1,
+   "url": "https://www.marriott.com/en-us/hotels/piape-fairfield-inn-and-suites-peoria-east/overview/?scid=f2ae0541-1279-4f24-b197-a979c79310b0"
+  },
+  {
+   "name": "The Peoria Hotel, SureStay Collection by Best Western",
+   "price": 75.0,
+   "lat": 40.7393381,
+   "lon": -89.635761,
+   "breakfast": true,
+   "rating": 3.8,
+   "url": "https://www.bestwestern.com/en_US/book/hotel-rooms.14242.html?iata=90000026&ssob=BLSSH0004G&cid=BLSSH0004G:google:gmb:14242"
+  },
+  {
+   "name": "Baymont by Wyndham Peoria",
+   "price": 60.0,
+   "lat": 40.7378237,
+   "lon": -89.6247544,
+   "breakfast": true,
+   "rating": 3.8,
+   "url": "https://www.wyndhamhotels.com/baymont/peoria-illinois/baymont-inn-and-suites-peoria/overview?CID=LC:cfixxwa8fefdt79:17800&iata=00093796"
+  }
+ ]
+}

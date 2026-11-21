@@ -6,12 +6,12 @@ Every result says it is an estimate and carries the source of its numbers.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator
 
-from . import datapack
+from . import datapack, dates
 
 DISCLAIMER = "All costs are estimates built from the data pack. Rates marked 'estimate' are not vendor quotes."
 
@@ -45,7 +45,8 @@ class Preferences(BaseModel):
 
 class TripRequest(BaseModel):
     opponent: str = Field(min_length=1, max_length=80)
-    date: str | None = None  # YYYY-MM-DD; code checks it against the schedule
+    date: str | None = None  # YYYY-MM-DD game date chosen by the user (past dates need simulate_future)
+    kickoff_local: str | None = None  # HH:MM local time at the venue; overrides/sets the kickoff
     players: int = Field(ge=1, le=80)
     coaches: int = Field(ge=0, le=15)
     staff: int = Field(ge=0, le=25)
@@ -53,12 +54,27 @@ class TripRequest(BaseModel):
     budget_cap_usd: float | None = Field(default=None, gt=0)
     lodging_cap_per_night_usd: float | None = Field(default=None, gt=0)
     preferences: Preferences = Field(default_factory=Preferences)
+    simulate_future: bool = False  # past game -> price it on the next equivalent future date
 
     @field_validator("earliest_departure")
     @classmethod
     def _iso(cls, v):
         if v:
             datetime.fromisoformat(v)  # raises ValueError on bad input
+        return v or None
+
+    @field_validator("date")
+    @classmethod
+    def _date(cls, v):
+        if v:
+            date.fromisoformat(v)
+        return v or None
+
+    @field_validator("kickoff_local")
+    @classmethod
+    def _kick(cls, v):
+        if v:
+            datetime.strptime(v, "%H:%M")
         return v or None
 
 
@@ -131,16 +147,12 @@ def _num(v, default=None):
 
 
 def _bus_cost(vehicle, count, nights, hours, s):
-    hourly = _num(vehicle["hourly_rate_usd"], 0)
-    if vehicle["rate_source"] == "estimate":
-        hourly = hourly / 1.5 * s["charter_rate_factor"]  # estimates are anchored on $117/h x factor
+    factor = s["charter_rate_factor"] if vehicle["rate_source"] == "estimate" else 1.0
+    hourly = _num(vehicle["hourly_rate_usd"], 0) * factor  # estimates = benchmark x factor
     if nights == 0:
         return count * hourly * max(hours, _num(vehicle["min_hours"], 0))
     daily = _num(vehicle["daily_rate_usd"])
-    if daily is None:
-        daily = hourly * 10
-    elif vehicle["rate_source"] == "estimate":
-        daily = daily / 1.5 * s["charter_rate_factor"]
+    daily = hourly * 10 if daily is None else daily * factor
     days = nights + 1
     return count * (daily * days + s["driver_meal_per_day_usd"] * days)
 
@@ -151,8 +163,19 @@ def _fmt(dt: datetime) -> str:
     return f"{dt:%a %b} {dt.day}, {hour}:{dt:%M} {'AM' if dt.hour < 12 else 'PM'} {dt.tzname()}"
 
 
-def _flag(level, code, message, source=None):
-    return {"level": level, "code": code, "message": message, "source": source}
+def _flag(level, code, message, source=None, fix=None):
+    return {"level": level, "code": code, "message": message, "source": source, "fix": fix}
+
+
+DINNER_FIRST = ("italian", "american", "steak", "bbq", "barbecue", "mexican", "chinese", "seafood", "regional")
+
+
+def _dinner_rank(cuisine: str) -> int:
+    """Team dinner: sit-down cuisines first, pizza last (price breaks ties)."""
+    c = (cuisine or "").lower()
+    if "pizza" in c:
+        return 2
+    return 0 if any(k in c for k in DINNER_FIRST) else 1
 
 
 def _policy(pid, level=None):
@@ -163,33 +186,71 @@ def _policy(pid, level=None):
 
 # ---------- main entry ----------
 
-def plan(req: TripRequest, overrides: dict | None = None) -> dict:
+def resolve_game(req: TripRequest, overrides: dict | None = None, now: date | None = None):
+    """Find the game and its effective date (business rule: no trips in the past)."""
     s = effective_settings(overrides)
-    data = datapack.load()
-    game = datapack.find_game(req.opponent, req.date)
+    game = datapack.venue_for(req.opponent)
     if not game:
-        raise PlanError(f"No scheduled game found for '{req.opponent}'"
-                        + (f" on {req.date}" if req.date else "") + ". Check the schedule in the data pack.")
+        raise PlanError(f"FalconAway does not know where '{req.opponent}' plays yet. Pick an opponent from the list.")
+    if not req.date:
+        raise PlanError("Enter the game date.")
+    game = {**game, "game_id": f"{game['venue_id']}-{req.date}", "date": req.date, "venue_game_id": game["venue_id"]}
+    if not req.kickoff_local:
+        game["kickoff_assumed"] = True  # venue's usual kickoff; the user should confirm
+    if req.kickoff_local:
+        game["kickoff_local"] = req.kickoff_local
     if not game["kickoff_local"]:
-        raise PlanError(f"The game at {game['opponent']} has no kickoff time in the data pack yet.")
-    leg = datapack.travel_leg("BGSU", game["game_id"])
+        game["kickoff_local"] = s["default_kickoff_local"]
+        game["kickoff_assumed"] = True
+    try:
+        eff, shift, simulated = dates.resolve_trip_date(date.fromisoformat(game["date"]), req.simulate_future,
+                                                        int(s["min_lead_days"]), now)
+    except ValueError as e:
+        raise PlanError(str(e)) from None
+    return game, eff, shift, simulated
+
+
+def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = None, now: date | None = None) -> dict:
+    """Build packages. `live` may carry real hotels/restaurants/route fetched by app.live; else the data pack."""
+    s = effective_settings(overrides)
+    base = datapack.load()
+    live = live or {}
+    data = {**base, "hotels": live.get("hotels") or base["hotels"],
+            "restaurants": live.get("restaurants") or base["restaurants"]}
+    game, eff_date, shift_days, simulated = resolve_game(req, overrides, now)
+    leg = live.get("route") or datapack.travel_leg("BGSU", game["venue_game_id"])
     if not leg:
-        raise PlanError(f"No travel time from BGSU to {game['venue']} in the data pack.")
+        raise PlanError(f"No route to {game['venue']} yet. Add ORS_API_KEY to .env so FalconAway can map it.")
 
     home_tz = ZoneInfo(data["settings_raw"]["origin_location"]["timezone"])
     away_tz = ZoneInfo(game["timezone"])
-    kickoff = datetime.fromisoformat(f"{game['date']}T{game['kickoff_local']}").replace(tzinfo=away_tz)
+    kickoff = datetime.fromisoformat(f"{eff_date}T{game['kickoff_local']}").replace(tzinfo=away_tz)
     drive = timedelta(minutes=float(leg["drive_min"]))
     distance = float(leg["distance_mi"])
     game_end = kickoff + timedelta(hours=s["game_duration_hours"])
     leave_after = game_end + timedelta(minutes=s["post_game_departure_min"])
     back_home = leave_after + drive
     earliest = datetime.fromisoformat(req.earliest_departure).replace(tzinfo=home_tz) if req.earliest_departure else None
+    if earliest and shift_days:
+        earliest += timedelta(days=shift_days)  # move the constraint with the simulated date
 
+    if earliest and earliest >= kickoff:
+        raise PlanError(f"The earliest departure ({_fmt(earliest)}) is after kickoff ({_fmt(kickoff)}). "
+                        "The team has to leave before the game - please fix the departure time.")
     people = _travelers(req)
     n = len(people)
+    latest_ok_departure = kickoff - timedelta(minutes=s["arrive_stadium_minutes_before_game"]) - drive
 
     trip_flags = [_policy("BGSU-PCARD-TEAM-TRAVEL"), _policy("BGSU-QUOTES-DOCUMENTATION")]
+    if game.get("kickoff_assumed"):
+        trip_flags.insert(0, _flag("warning", "KICKOFF-ASSUMED",
+                                   f"Kickoff time not given; using the usual {game['kickoff_local']} local kickoff at {game['venue']}. Confirm it."))
+    if simulated:
+        trip_flags.insert(0, _flag("warning", "SIMULATED-DATE",
+                                   f"The date entered ({date.fromisoformat(game['date']):%a %b %d, %Y}) is in the past. "
+                                   f"This plan simulates the same trip on {eff_date:%a %b %d, %Y} so prices are current."))
+    for src in live.get("sources", []):
+        trip_flags.append(_flag("info" if src["live"] else "warning", "DATA-SOURCE", src["message"], src.get("url")))
     if distance > 50:
         trip_flags.append(_policy("BGSU-SHUTTLE-RADIUS", "info"))
     if leg["source"] == "estimate_pending_api":
@@ -217,11 +278,14 @@ def plan(req: TripRequest, overrides: dict | None = None) -> dict:
                 depart = earliest
             if depart.astimezone(away_tz).date() >= kickoff.date():
                 feasible = False
-                flags.append(_flag("block", "NO-OVERNIGHT", "The earliest allowed departure is on game day, so an overnight trip is not possible."))
+                flags.append(_flag("block", "NO-OVERNIGHT", "The earliest allowed departure is on game day, so an overnight trip is not possible.",
+                                   fix={"label": "Allow leaving the day before", "extra_cost_usd": 0, "kind": "request"}))
         arrive = depart + drive
         if arrive > kickoff - timedelta(minutes=s["arrive_stadium_minutes_before_game"]):
             feasible = False
-            flags.append(_flag("block", "LATE-ARRIVAL", f"Arrives {_fmt(arrive.astimezone(away_tz))}, too close to kickoff."))
+            flags.append(_flag("block", "LATE-ARRIVAL", f"Arrives {_fmt(arrive.astimezone(away_tz))}, too close to kickoff.",
+                               fix={"label": f"Allow departure by {_fmt(latest_ok_departure.astimezone(home_tz))}",
+                                    "extra_cost_usd": 0, "kind": "request"}))
         elif arrive > target_arrival:
             flags.append(_flag("warning", "TIGHT-ARRIVAL",
                                f"Arrives less than {s['arrive_city_hours_before_game']}h before the game."))
@@ -246,10 +310,12 @@ def plan(req: TripRequest, overrides: dict | None = None) -> dict:
             driving = drive_h + 0.5
         if on_duty > s["driver_max_on_duty_hours"] or driving > s["driver_max_driving_hours"]:
             feasible = False
+            relief = round(n_buses * s["relief_driver_cost_per_hour"] * on_duty)
             flags.append(_flag("block", "DRIVER-HOURS",
                                f"One driver would be on duty {on_duty:.1f}h and drive {driving:.1f}h "
-                               f"(limits {s['driver_max_on_duty_hours']}h / {s['driver_max_driving_hours']}h). "
-                               "Needs a relief driver, which is not priced in the data pack."))
+                               f"(limits {s['driver_max_on_duty_hours']}h / {s['driver_max_driving_hours']}h).",
+                               fix={"label": f"Add a relief driver{'s' if n_buses > 1 else ''}", "extra_cost_usd": relief,
+                                    "kind": "cost", "note": "Estimate - confirm with the charter vendor."}))
 
         # 3) Hotel
         lodging, lodging_cost, rooms = None, 0.0, None
@@ -265,7 +331,12 @@ def plan(req: TripRequest, overrides: dict | None = None) -> dict:
                     flags.append(_flag("info", "PREF-BREAKFAST", "No hotel matching the other limits includes breakfast."))
             if not hotels:
                 feasible = False
-                flags.append(_flag("block", "NO-HOTEL", "No hotel fits the travel-time limit and lodging cap."))
+                near = [h for h in data["hotels"] if _num(h["travel_min_to_venue"], 999) <= s["max_hotel_travel_min"]]
+                fix = None
+                if near and req.lodging_cap_per_night_usd:
+                    cheapest = min(_num(h["price_per_night_usd"]) for h in near)
+                    fix = {"label": f"Raise the lodging cap to ${cheapest:,.0f}/night", "extra_cost_usd": 0, "kind": "request"}
+                flags.append(_flag("block", "NO-HOTEL", "No hotel fits the travel-time limit and lodging cap.", fix=fix))
             else:
                 key = (lambda h: _num(h["price_per_night_usd"])) if spec["hotel_rule"] == "cheapest" \
                     else (lambda h: (_num(h["travel_min_to_venue"]), _num(h["price_per_night_usd"])))
@@ -277,7 +348,8 @@ def plan(req: TripRequest, overrides: dict | None = None) -> dict:
                            "travel_min_to_venue": _num(h["travel_min_to_venue"]),
                            "breakfast_included": h["breakfast_included"] == "true",
                            "price_per_night_usd": price, "price_source": h["price_source"],
-                           "rooms": rooms, "nights": nights}
+                           "lat": _num(h.get("lat")), "lon": _num(h.get("lon")), "url": h.get("url") or "",
+                           "rating": h.get("rating"), "rooms": rooms, "nights": nights}
 
         # 4) Meals: windows that start during the trip; too close to kickoff -> after the game
         per_diem = s["meal_per_diem_usd"]
@@ -302,16 +374,23 @@ def plan(req: TripRequest, overrides: dict | None = None) -> dict:
         group_restaurant = None
         if spec["group_dinner"] and nights:
             first_dinner = next((m for m in meals if m["meal"] == "dinner" and m["time"].date() < kickoff.date()), None)
-            rests = [r for r in data["restaurants"] if r["fast_food"] == "false" and int(r["group_capacity"]) >= n]
+            rests = [r for r in data["restaurants"] if r["fast_food"] == "false"
+                     and (not r.get("group_capacity") or int(r["group_capacity"]) >= n)]
             if first_dinner and rests:
                 prefs = [c.lower() for c in req.preferences.preferred_cuisines]
                 liked = [r for r in rests if any(p in r["cuisine"].lower() for p in prefs)]
                 if prefs and not liked:
                     flags.append(_flag("info", "PREF-CUISINE", "No group restaurant in the data pack matches the preferred cuisine."))
-                r = min(liked or rests, key=lambda r: _num(r["price_per_person_usd"]))
+                r = min(liked or rests, key=lambda r: (_dinner_rank(r["cuisine"]), _num(r["price_per_person_usd"])))
                 group_restaurant = {"restaurant_id": r["restaurant_id"], "name": r["name"], "cuisine": r["cuisine"],
-                                    "price_per_person_usd": _num(r["price_per_person_usd"]), "price_source": r["price_source"]}
+                                    "price_per_person_usd": _num(r["price_per_person_usd"]), "price_source": r["price_source"],
+                                    "travel_min": _num(r.get("travel_min_from_downtown")), "url": r.get("url"),
+                                    "lat": _num(r.get("lat")), "lon": _num(r.get("lon"))}
+                if not r.get("group_capacity"):
+                    flags.append(_flag("info", "CONFIRM-GROUP-TABLE", f"Call {r['name']} to confirm a table for {n}."))
                 first_dinner["group"] = group_restaurant
+                if first_dinner["time"] < arrive + timedelta(minutes=45):  # team dinner only after arriving and checking in
+                    first_dinner["time"] = arrive + timedelta(minutes=45)
                 flags.append(_policy("BGSU-GROUP-MEAL-NO-PER-DIEM", "info"))
             elif first_dinner:
                 flags.append(_flag("info", "NO-GROUP-RESTAURANT", "No non-fast-food restaurant can seat the whole group; per diem used."))
@@ -322,9 +401,9 @@ def plan(req: TripRequest, overrides: dict | None = None) -> dict:
             unit = m["group"]["price_per_person_usd"] if m.get("group") else per_diem[m["meal"]]
             m["cost_usd"] = round(unit * n, 2)
             meal_cost += unit * n
+            m["on_road"] = not m.get("post_game") and (depart <= m["time"] < arrive or leave_after <= m["time"] < back_home)
+            m["time_iso"] = m["time"].isoformat()
             m["time"] = _fmt(m["time"].astimezone(away_tz))
-        if req.preferences.no_fast_food and not spec["group_dinner"]:
-            flags.append(_flag("info", "PREF-NO-FAST-FOOD", "Meals are per diem; the no-fast-food preference is shared with travelers as guidance."))
 
         # 5) Policy notices that depend on the package
         if distance > 50 or nights > 0:
@@ -342,12 +421,17 @@ def plan(req: TripRequest, overrides: dict | None = None) -> dict:
         packages.append({
             "id": spec["id"], "name": spec["name"], "idea": spec["idea"], "feasible": feasible,
             "nights": nights,
+            "metrics": {"rest_hours_before_game": round((kickoff - arrive).total_seconds() / 3600, 1),
+                        "hotel_minutes": lodging["travel_min_to_venue"] if lodging else None,
+                        "home_iso": back_home.isoformat(), "total": round(total)},
             "timeline": {
                 "depart_home": _fmt(depart.astimezone(home_tz)),
                 "arrive_city": _fmt(arrive.astimezone(away_tz)),
                 "kickoff": _fmt(kickoff),
                 "leave_after_game": _fmt(leave_after),
                 "return_home": _fmt(back_home.astimezone(home_tz)),
+                "iso": {"depart_home": depart.isoformat(), "arrive_city": arrive.isoformat(), "kickoff": kickoff.isoformat(),
+                        "leave_after_game": leave_after.isoformat(), "return_home": back_home.isoformat()},
             },
             "transport": {"vehicle_id": vehicle["vehicle_id"], "vendor": vehicle["vendor"],
                           "vehicle_type": vehicle["vehicle_type"], "count": n_buses, "seats_per_bus": _seats(vehicle, s),
@@ -361,12 +445,77 @@ def plan(req: TripRequest, overrides: dict | None = None) -> dict:
             "flags": flags,
         })
 
+    # Infeasible packages: keep only those with a known fix (shown greyed); else drop to "ruled out"
+    ruled_out = []
+    for p in packages:
+        blocks = [f for f in p["flags"] if f["level"] == "block"]
+        p["fixable"] = bool(blocks) and all(f.get("fix") for f in blocks)
+        if p["fixable"]:
+            p["fixes"] = [f["fix"] for f in blocks]
+            p["total_with_fix_usd"] = p["costs_usd"]["total"] + sum(f["fix"].get("extra_cost_usd", 0) for f in blocks)
+    feasible_pkgs = [p for p in packages if p["feasible"]]
+    if not feasible_pkgs:
+        reasons = "; ".join(f"{p['name']}: " + " ".join(f["message"] for f in p["flags"] if f["level"] == "block")
+                            + (" (fix: " + ", ".join(x["label"] for x in p.get("fixes", [])) + ")" if p.get("fixable") else "")
+                            for p in packages)
+        raise PlanError(f"No package works with these inputs. {reasons}")
+    for p in packages:
+        if not p["feasible"] and not p["fixable"]:
+            ruled_out.append({"id": p["id"], "name": p["name"],
+                              "reasons": [f["message"] for f in p["flags"] if f["level"] == "block"]})
+    packages = [p for p in packages if p["feasible"] or p["fixable"]]
+
+    # Comparative badges, computed by code across feasible packages
+    def _best(key, pick):
+        cands = [p for p in feasible_pkgs if key(p) is not None]
+        if not cands:
+            return None
+        top = key(pick(cands, key=key))
+        winners = [p for p in cands if key(p) == top]
+        return winners[0]["id"] if len(winners) == 1 else None  # no badge on ties
+    badge_of = {}
+    for label, pid in (("Cheapest", _best(lambda p: p["costs_usd"]["total"], min)),
+                       ("Most rest before the game", _best(lambda p: p["metrics"]["rest_hours_before_game"], max)),
+                       ("Closest hotel", _best(lambda p: p["metrics"]["hotel_minutes"], min)),
+                       ("Earliest home", _best(lambda p: p["metrics"]["home_iso"], min))):
+        if pid and len(feasible_pkgs) > 1:
+            badge_of.setdefault(pid, []).append(label)
+    for p in packages:
+        p["badges"] = badge_of.get(p["id"], [])
+
+    # What was compared (shown to the user so the search is visible)
+    chosen = {}
+    for p in packages:
+        if p.get("lodging"):
+            chosen.setdefault(p["lodging"]["hotel_id"], []).append(p["id"])
+    hotels_cmp = sorted(({"hotel_id": h["hotel_id"], "name": h["name"], "price_per_night_usd": _num(h["price_per_night_usd"]),
+                          "travel_min_to_venue": _num(h["travel_min_to_venue"]), "breakfast": h["breakfast_included"] == "true",
+                          "source": h["price_source"], "url": h.get("url") or "", "rating": h.get("rating"),
+                          "within_limit": _num(h["travel_min_to_venue"], 999) <= s["max_hotel_travel_min"]
+                                          and (not req.lodging_cap_per_night_usd or _num(h["price_per_night_usd"], 1e9) <= req.lodging_cap_per_night_usd),
+                          "chosen_by": chosen.get(h["hotel_id"], [])} for h in data["hotels"]),
+                        key=lambda h: (not h["within_limit"], h["price_per_night_usd"] or 1e9))
+    group_ids = {p["group_restaurant"]["restaurant_id"]: p["id"] for p in packages if p.get("group_restaurant")}
+    rest_cmp = [{"name": r["name"], "cuisine": r["cuisine"], "price_per_person_usd": _num(r["price_per_person_usd"]),
+                 "travel_min": _num(r.get("travel_min_from_downtown")), "url": r.get("url") or "",
+                 "excluded": "fast food" if r["fast_food"] == "true" else "",
+                 "chosen_by": [group_ids[r["restaurant_id"]]] if r["restaurant_id"] in group_ids else []}
+                for r in data["restaurants"]]
+
     return {
         "disclaimer": DISCLAIMER,
-        "game": {k: game[k] for k in ("game_id", "date", "kickoff_local", "timezone", "opponent", "venue", "city", "state", "source_url")},
+        "return_policy": f"Return right after the game, the same night (home around {_fmt(back_home.astimezone(home_tz))}).",
+        "ruled_out": ruled_out,
+        "compared": {"hotels": hotels_cmp[:15], "restaurants": rest_cmp[:20]},
+        "venue_coords": live.get("venue") or ({"lat": _num(game.get("venue_lat")), "lon": _num(game.get("venue_lon"))}
+                                              if game.get("venue_lat") else None),
+        "game": {**{k: game[k] for k in ("game_id", "kickoff_local", "timezone", "opponent", "venue", "city", "state", "source_url")},
+                 "date": eff_date.isoformat(), "original_date": game["date"], "simulated": simulated, "shift_days": shift_days,
+                 "kickoff_assumed": bool(game.get("kickoff_assumed"))},
         "request": req.model_dump(),
         "travelers": {"total": n, "players": req.players, "coaches": req.coaches, "staff": req.staff},
         "route": {"distance_mi": distance, "drive_min": float(leg["drive_min"]), "source": leg["source"]},
+        "hotels_considered": len(data["hotels"]), "restaurants_considered": len(data["restaurants"]),
         "settings_used": {k: s[k] for k in list(EDITABLE) + ["meal_per_diem_usd"]},
         "trip_flags": trip_flags,
         "packages": packages,
@@ -389,6 +538,9 @@ def summary_for_model(result: dict) -> dict:
                       f"{p['lodging']['rooms']['total']} rooms") if p["lodging"] else "none",
             "group_dinner": p["group_restaurant"]["cuisine"] if p["group_restaurant"] else "none",
             "total_usd": p["costs_usd"]["total"],
+            "rest_hours_before_game": p["metrics"]["rest_hours_before_game"],
             "issues": [f["message"] for f in p["flags"] if f["level"] in ("block", "warning")],
+            **({"would_work_with": [x["label"] for x in p.get("fixes", [])],
+                "total_with_fix_usd": p.get("total_with_fix_usd")} if not p["feasible"] else {}),
         } for p in result["packages"]],
     }

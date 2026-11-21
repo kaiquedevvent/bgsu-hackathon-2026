@@ -14,7 +14,6 @@ errors, warnings = [], []
 
 REQUIRED = {
     "roster.csv": ["id", "display_name", "role", "gender", "traveling", "origin"],
-    "schedule.csv": ["game_id", "date", "kickoff_local", "timezone", "opponent", "venue", "city", "scenario", "origin", "source_url"],
     "bus_vendors.csv": ["vehicle_id", "vendor", "capacity", "approved_by_bgsu", "hourly_rate_usd", "min_hours", "rate_source", "rate_date"],
     "hotels.csv": ["hotel_id", "name", "travel_min_to_venue", "breakfast_included", "price_per_night_usd", "price_source", "price_date"],
     "restaurants.csv": ["restaurant_id", "name", "cuisine", "fast_food", "price_per_person_usd", "group_capacity", "price_source", "price_date"],
@@ -90,16 +89,17 @@ for r in tables.get("travel_times.csv", []):
     if r["source"] == "estimate_pending_api":
         warnings.append(f"travel_times {r['from_id']}->{r['to_id']}: still an estimate - run scripts/fetch_travel_times.py")
 
-# Main game exists and has a kickoff time
-mains = [g for g in tables.get("schedule.csv", []) if g["scenario"] == "main"]
-if len(mains) != 1:
-    errors.append(f"schedule.csv: expected exactly 1 'main' game, found {len(mains)}")
-elif not mains[0]["kickoff_local"]:
-    errors.append("schedule.csv: main game needs kickoff_local")
-else:
-    gid = mains[0]["game_id"]
-    if not any(t["from_id"] == "BGSU" and t["to_id"] == gid for t in tables.get("travel_times.csv", [])):
-        errors.append(f"travel_times.csv: missing BGSU -> {gid}")
+# Venues: every venue has a time zone and default kickoff; the main venue has a stored route
+venues = load("venues.csv") if (DATA / "venues.csv").exists() else []
+if not venues:
+    errors.append("venues.csv: missing or empty")
+for v in venues:
+    if not v["timezone"] or not v["default_kickoff"]:
+        errors.append(f"venues {v['venue_id']}: needs timezone and default_kickoff")
+    if not v["lat"]:
+        warnings.append(f"venues {v['venue_id']}: no coordinates - geocoded at runtime when ORS_API_KEY is set")
+if not any(t["from_id"] == "BGSU" and t["to_id"] == "BRADLEY" for t in tables.get("travel_times.csv", [])):
+    errors.append("travel_times.csv: missing BGSU -> BRADLEY")
 
 # JSON files
 for name in ["settings.json", "policies.json"]:

@@ -21,7 +21,8 @@ def load():
     raw_settings = _json("settings.json")
     return {
         "roster": _csv("roster.csv"),
-        "schedule": _csv("schedule.csv"),
+        "schedule": _csv("schedule.csv"),  # 2026 history (reference only)
+        "venues": _csv("venues.csv"),
         "vehicles": _csv("bus_vendors.csv"),
         "hotels": _csv("hotels.csv"),
         "restaurants": _csv("restaurants.csv"),
@@ -33,21 +34,43 @@ def load():
 
 
 def find_game(opponent: str | None = None, date: str | None = None, game_id: str | None = None):
-    """Match a request to a scheduled game. Code decides, not the model."""
+    """Match a request to a scheduled game. With a date, only an exact date match counts (no silent swaps)."""
     games = load()["schedule"]
     if game_id:
         return next((g for g in games if g["game_id"] == game_id), None)
+    if not opponent and not date:
+        return next((g for g in games if g["scenario"] == "main"), None)
     cands = games
     if opponent:
         o = opponent.strip().lower()
         cands = [g for g in cands if o and (o in g["opponent"].lower() or g["opponent"].lower() in o)]
     if date:
-        dated = [g for g in cands if g["date"] == date]
-        cands = dated or cands
-    if not opponent and not date:
-        cands = [g for g in games if g["scenario"] == "main"]
+        cands = [g for g in cands if g["date"] == date]
     return cands[0] if cands else None
+
+
+def venue_for(opponent: str):
+    """Where an opponent plays (venues.csv), shaped like a game record. Dates come from the user, not the schedule."""
+    v = find_venue(opponent)
+    if not v:
+        return None
+    return {"game_id": v["venue_id"], "venue_id": v["venue_id"], "opponent": v["opponent"], "venue": v["venue"],
+            "venue_address": v["address"], "city": v["city"], "state": v["state"], "timezone": v["timezone"],
+            "venue_lat": v["lat"], "venue_lon": v["lon"], "kickoff_local": v["default_kickoff"],
+            "source_url": v["source_url"]}
 
 
 def travel_leg(from_id: str, to_id: str):
     return next((t for t in load()["travel_times"] if t["from_id"] == from_id and t["to_id"] == to_id), None)
+
+
+def find_venue(opponent: str | None):
+    """Match an opponent name to a venue. Code decides, not the model."""
+    if not opponent:
+        return None
+    o = opponent.strip().lower()
+    for v in load()["venues"]:
+        name = v["opponent"].lower()
+        if o == name or o in name or name in o:
+            return v
+    return None

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app import aivana, main
 
 client = TestClient(main.app)
-REQ = {"opponent": "Bradley", "players": 26, "coaches": 3, "staff": 2, "earliest_departure": "2026-10-02T14:00"}
+REQ = {"opponent": "Bradley", "date": "2026-10-03", "kickoff_local": "19:00", "players": 26, "coaches": 3, "staff": 2, "earliest_departure": "2026-10-02T14:00"}
 
 
 def fake_structured(responses):
@@ -18,9 +18,9 @@ def fake_structured(responses):
 @pytest.fixture
 def ai(monkeypatch):
     def parse(_):
-        return {"opponent": "Bradley", "date": "2026-10-03", "players": 26, "coaches": 3, "staff": 2,
+        return {"opponent": "Bradley", "date": "2026-10-03", "kickoff_local": "19:00", "players": 26, "coaches": 3, "staff": 2,
                 "earliest_departure": "2026-10-02T14:00", "budget_cap_usd": 0, "lodging_cap_per_night_usd": 0,
-                "no_fast_food": True, "preferred_cuisines": [], "breakfast_included": False, "missing": []}
+                "no_fast_food": True, "preferred_cuisines": [], "breakfast_included": False, "missing": [], "not_supported": []}
 
     def rec(schema):
         assert schema["properties"]["recommended_option_id"]["enum"] == ["B", "C"]  # infeasible A excluded
@@ -33,7 +33,7 @@ def ai(monkeypatch):
 
 def test_meta():
     r = client.get("/api/meta").json()
-    assert any(g["opponent"] == "Bradley" for g in r["games"])
+    assert any(v["opponent"] == "Bradley" for v in r["venues"])
     assert "players_per_room" in r["settings"]
 
 
@@ -78,3 +78,25 @@ def test_missing_key_is_clear(monkeypatch):
     monkeypatch.delenv("AIVANA_API_KEY", raising=False)
     r = client.post("/api/parse", json={"text": "Bradley trip"})
     assert r.status_code == 503 and "AIVANA_API_KEY" in r.json()["error"]
+
+
+def test_parse_keeps_user_date_and_reports_unsupported(monkeypatch):
+    def parse(_):
+        return {"opponent": "Bradley", "date": "2026-11-30", "kickoff_local": "", "players": 26, "coaches": 3, "staff": 2,
+                "earliest_departure": "2026-11-27 14:00:00", "budget_cap_usd": 0, "lodging_cap_per_night_usd": 0,
+                "no_fast_food": True, "preferred_cuisines": [], "breakfast_included": False, "missing": [],
+                "not_supported": ["stay 9 days"]}
+    monkeypatch.setattr(aivana, "structured", fake_structured({"players": parse, "recommended_option_id": None}))
+    text = "Away game at Bradley on Nov 30. 26 players, 3 coaches and 2 staff. Leave after 2 PM Friday. Stay 9 days."
+    r = client.post("/api/parse", json={"text": text}).json()
+    assert r["request"]["date"] == "2026-11-30"  # never swapped for a schedule date
+    assert r["request"]["earliest_departure"] == "2026-11-27T14:00"  # normalized for the form
+    assert any("stay 9 days" in w for w in r["warnings"])
+
+
+def test_memo_streams_text(monkeypatch):
+    monkeypatch.setattr(aivana, "stream", lambda body: iter(["## Summary\n", "Nothing has been booked."]))
+    r = client.post("/api/memo", json={"request": REQ, "package_id": "B"})
+    assert r.status_code == 200 and "Nothing has been booked" in r.text
+    bad = client.post("/api/memo", json={"request": REQ, "package_id": "A"})  # not feasible
+    assert bad.status_code == 400

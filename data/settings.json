@@ -26,11 +26,19 @@
     "value": {"breakfast": 16, "lunch": 19, "dinner": 28},
     "origin": "estimate based on the standard federal (GSA) meal breakdown; replace with BGSU University Travel Reimbursement Rates"
   },
-  "charter_rate_factor": {"value": 1.5, "origin": "assumption: motorcoach costs more than the BGSU shuttle ($117/h)"},
+  "charter_rate_factor": {"value": 1.0, "origin": "multiplier on the benchmark rates (public university charter contract, 2025-26)"},
   "driver_meal_per_day_usd": {"value": 63, "origin": "same as one day of per diem (estimate)"},
   "driver_max_driving_hours": {"value": 10, "origin": "federal passenger-carrier limit (FMCSA), to confirm"},
+  "relief_driver_cost_per_hour": {"value": 45, "unit": "USD/hour", "origin": "estimate: second driver wage + overhead; confirm with the charter vendor"},
   "driver_max_on_duty_hours": {"value": 15, "origin": "federal passenger-carrier limit (FMCSA), to confirm"},
-  "budget_cap_usd": {"value": null, "origin": "set per request"},
+  "default_kickoff_local": {"value": "19:00", "origin": "assumption when a new game has no kickoff time; user should confirm"},
+  "min_lead_days": {"value": 3, "unit": "days", "origin": "business rule: no trips in the past; small lead time so hotels can be searched"},
+  "restaurant_search_radius_m": {"value": 5000, "unit": "meters", "origin": "assumption: restaurants within ~5 km of the hotel area / venue"},
+  "restaurant_price_estimates_usd": {
+    "value": {"fast_food": 12, "pizza": 15, "mexican": 18, "american": 20, "bbq": 21, "italian": 24, "asian": 20, "steak_house": 34, "default": 20},
+    "origin": "estimate per person by restaurant type; OpenStreetMap has no prices"
+  },
+  "budget_cap_usd":{"value": null, "origin": "set per request"},
   "lodging_cap_per_night_usd": {"value": null, "origin": "set per request or in the what-if chat"},
   "coach_preferences": {
     "value": {"no_fast_food": false, "preferred_cuisines": [], "breakfast_included": false},

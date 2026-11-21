@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FalconAway · Away-Game Travel Planner</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -15,78 +16,126 @@
       <p>Away-game travel planner for BGSU teams</p>
     </div>
   </div>
-  <span id="ai-status" class="pill"></span>
+  <div class="status" id="status"></div>
 </header>
 
-<div class="notice" id="disclaimer"></div>
+<nav class="stepper" id="stepper">
+  <div class="st" data-step="request"><span>1</span>Request</div>
+  <div class="st" data-step="review"><span>2</span>Review</div>
+  <div class="st" data-step="planning"><span>3</span>Planning</div>
+  <div class="st" data-step="compare"><span>4</span>Compare</div>
+  <div class="st" data-step="approved"><span>5</span>Trip plan</div>
+</nav>
 
 <main>
-  <!-- Step 1 -->
-  <section class="card" id="step-request">
-    <h2><span class="num">1</span> Trip request</h2>
-    <label for="free-text">Describe the trip in your own words</label>
-    <textarea id="free-text" rows="3">Away game at Bradley on Oct 3. 26 players, 3 coaches and 2 staff. We can't leave before 2 PM on Friday. No fast food please.</textarea>
-    <div class="row">
-      <button id="btn-parse" class="primary">Read request with AI</button>
-      <span class="hint">The AI fills the form below. You review it before anything is calculated.</span>
-    </div>
-    <div id="parse-msgs"></div>
-
-    <form id="req-form" class="grid">
-      <label>Opponent
-        <select name="opponent" id="opponent"></select>
-      </label>
-      <label>Players <input name="players" type="number" min="1" max="80" required></label>
-      <label>Coaches <input name="coaches" type="number" min="0" max="15" required></label>
-      <label>Staff <input name="staff" type="number" min="0" max="25" required></label>
-      <label>Earliest departure (Bowling Green time)
-        <input name="earliest_departure" type="datetime-local">
-      </label>
-      <label>Budget cap (USD, optional) <input name="budget_cap_usd" type="number" min="0" step="50"></label>
-      <label>Max lodging per room/night (USD, optional) <input name="lodging_cap_per_night_usd" type="number" min="0" step="5"></label>
-      <label>Preferred cuisines (comma separated) <input name="preferred_cuisines" placeholder="e.g. Italian, Mexican"></label>
-      <label class="check"><input name="no_fast_food" type="checkbox"> No fast food</label>
-      <label class="check"><input name="breakfast_included" type="checkbox"> Hotel breakfast included</label>
-    </form>
-
-    <details id="settings-box">
-      <summary>Editable settings (defaults and where they come from)</summary>
-      <div id="settings" class="grid"></div>
-    </details>
-
-    <div class="row">
-      <button id="btn-plan" class="primary">Compute packages</button>
-      <span class="hint">All math is done by the app from the data pack.</span>
+  <!-- 1. Request -->
+  <section class="view" id="view-request">
+    <div class="hero">
+      <h2>Where is the team playing?</h2>
+      <p class="muted">Describe the trip the way you would tell a colleague. FalconAway reads it, you check it, and the app prices real options.</p>
+      <textarea id="free-text" rows="4" placeholder="e.g. Away game at Bradley on Saturday, Dec 5 at 7 PM. 26 players, 3 coaches and 2 staff. We can't leave before 2 PM on Friday."></textarea>
+      <div class="chips" id="examples"></div>
+      <div class="row">
+        <button id="btn-parse" class="primary big">Plan this trip →</button>
+        <button id="btn-manual" class="link">Fill the form manually instead</button>
+      </div>
+      <div class="loader hidden" id="parse-loader"><div class="bar"><i></i></div><p class="phrase"></p></div>
+      <div id="request-msgs"></div>
     </div>
   </section>
 
-  <!-- Step 2 -->
-  <section class="card hidden" id="step-packages">
-    <h2><span class="num">2</span> Compare packages</h2>
-    <div id="trip-summary" class="muted"></div>
+  <!-- 2. Review -->
+  <section class="view" id="view-review">
+    <div class="card">
+      <h2>Check the details</h2>
+      <p class="muted">Nothing is calculated until you confirm. Fix anything the AI got wrong.</p>
+      <div id="review-msgs"></div>
+      <form id="req-form" class="grid">
+        <label>Opponent (away game at)
+          <select name="opponent" id="opponent"></select>
+        </label>
+        <label>Game date <input name="date" id="game-date" type="date" required></label>
+        <label>Kickoff (local time at the venue) <input name="kickoff_local" id="kickoff" type="time"></label>
+        <label>Players <input name="players" type="number" min="1" max="80" required></label>
+        <label>Coaches <input name="coaches" type="number" min="0" max="15" required></label>
+        <label>Staff <input name="staff" type="number" min="0" max="25" required></label>
+        <label>Earliest departure (Bowling Green time)
+          <input name="earliest_departure" type="datetime-local">
+        </label>
+        <label>Budget cap (USD, optional) <input name="budget_cap_usd" type="number" min="0" step="50"></label>
+        <label>Max lodging per room/night (USD, optional) <input name="lodging_cap_per_night_usd" type="number" min="0" step="5"></label>
+        <label>Preferred cuisines for the team dinner <input name="preferred_cuisines" placeholder="e.g. Italian, Mexican"></label>
+        <label class="check"><input name="breakfast_included" type="checkbox"> Hotel breakfast included</label>
+      </form>
+      <p class="return-note">↩ <b>Return:</b> right after the game, the same night. Longer stays are not planned yet.</p>
+      <div id="form-errors"></div>
+      <div class="simulate hidden" id="simulate-box">
+        <label class="check"><input type="checkbox" id="simulate" checked> Simulate on the next equivalent date</label>
+        <p class="muted" id="simulate-text"></p>
+      </div>
+      <details>
+        <summary>Editable settings (defaults and where they come from)</summary>
+        <div id="settings" class="grid"></div>
+      </details>
+      <div class="row">
+        <button class="link" data-go="request">← Back</button>
+        <button id="btn-plan" class="primary big">Find travel options →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Planning -->
+  <section class="view" id="view-planning">
+    <div class="card planning">
+      <h2 id="planning-title">Planning your trip…</h2>
+      <div class="bar big"><i id="plan-bar"></i></div>
+      <p class="phrase" id="plan-phrase"></p>
+      <ul class="steps" id="plan-steps"></ul>
+      <div id="planning-msgs"></div>
+    </div>
+  </section>
+
+  <!-- 4. Compare -->
+  <section class="view" id="view-compare">
+    <div class="stale hidden" id="stale-box">Your request changed since these packages were calculated.
+      <button class="primary" id="btn-recalc">Recalculate</button></div>
+    <div class="summary" id="trip-summary"></div>
+    <div class="sources" id="sources"></div>
+    <div class="card rec" id="rec-box">
+      <div class="rec-head">
+        <div>
+          <h3>Want a second opinion?</h3>
+          <p class="muted">The AI reads the packages below and explains the tradeoffs. It never changes the prices.</p>
+        </div>
+        <div class="rec-actions">
+          <input id="priorities" placeholder="Priorities (optional): e.g. players well rested">
+          <button id="btn-recommend" class="primary">Ask AI to recommend</button>
+        </div>
+      </div>
+      <div class="loader hidden" id="rec-loader"><div class="bar"><i></i></div><p class="phrase"></p></div>
+      <div id="recommendation"></div>
+    </div>
     <div id="packages" class="packages"></div>
-    <div id="trip-flags"></div>
+    <div id="ruled-out"></div>
+    <details class="card" id="compared-box">
+      <summary>What we compared</summary>
+      <div id="compared"></div>
+    </details>
+    <details class="card">
+      <summary>Trip notices and data sources</summary>
+      <div id="trip-flags"></div>
+    </details>
+    <div class="row"><button class="link" data-go="review">← Change the request</button></div>
   </section>
 
-  <!-- Step 3 -->
-  <section class="card hidden" id="step-recommend">
-    <h2><span class="num">3</span> AI recommendation</h2>
-    <label for="priorities">Anything to prioritize? (optional)</label>
-    <input id="priorities" placeholder="e.g. players must be well rested; keep costs down">
-    <div class="row">
-      <button id="btn-recommend" class="primary">Ask AI to recommend</button>
-      <span class="hint">The AI only reads the computed packages. It never sets prices.</span>
-    </div>
-    <div id="recommendation"></div>
-  </section>
-
-  <section class="card hidden" id="step-approved">
-    <h2><span class="num">4</span> Approved</h2>
-    <div id="approved"></div>
+  <!-- 5. Approved -->
+  <section class="view" id="view-approved">
+    <div class="card" id="approved"></div>
   </section>
 </main>
 
-<footer>Data: synthetic roster, real public BGSU policies and schedule, estimated prices. Team Two Neurons · BGSU Hackathon 2026.</footer>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<footer>Costs are estimates. Synthetic roster · real BGSU policies and schedule · live prices where available. Team Two Neurons · BGSU Hackathon 2026.</footer>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -1,232 +1,492 @@
-// FalconAway front end: no secrets here. All AI calls go through the backend.
+// FalconAway front end. No secrets here: every AI and data call goes through the backend.
 const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const state = { meta: null, plan: null, rec: null, request: null, settings: null, planKey: null, stale: false,
+                visited: new Set(["request"]), chosen: null, map: null };
 
-const state = { meta: null, plan: null, rec: null, lastRequest: null, lastSettings: null };
+const PHRASES = {
+  parse: ["Reading your request…", "Finding the opponent and venue…", "Counting players, coaches and staff…",
+          "Checking departure constraints…", "Noting meal preferences…"],
+  plan: ["Searching hotels near the stadium…", "Comparing nightly rates…", "Checking bus capacity for the whole team…",
+         "Calculating driver hours…", "Counting rooms for every traveler…", "Looking for team-friendly restaurants…",
+         "Timing meals around kickoff…", "Checking BGSU travel policies…", "Comparing prices across packages…",
+         "Verifying the stay dates…", "Estimating drive times…", "Balancing rest against cost…"],
+  rec: ["Weighing rest against cost…", "Reading policy flags…", "Comparing arrival times…", "Checking the budget…",
+        "Writing pros and cons for each package…"],
+};
+const EXAMPLES = [
+  "Away game at Bradley on Saturday, Dec 5 at 7 PM. 26 players, 3 coaches and 2 staff. We can't leave before 2 PM on Friday.",
+  "Bradley trip on Dec 12, 23 players, 3 coaches, 2 staff, leave after 2pm Friday, keep hotels under $130 a night, Italian dinner if possible.",
+];
+const STEP_LABELS = { validate: "Trip date", route: "Route to the stadium", hotels: "Hotel prices",
+                      restaurants: "Restaurants nearby", times: "Drive times", pricing: "Packages and BGSU rules" };
 
+// ---------- utilities ----------
 async function api(path, body) {
-  const res = await fetch(path, {
-    method: body ? "POST" : "GET",
-    headers: { "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const res = await fetch(path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json" },
+                                  body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({ error: "Unexpected server response." }));
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
 }
-
-function msg(el, kind, text) {
-  el.insertAdjacentHTML("beforeend", `<div class="msg ${kind}">${esc(text)}</div>`);
+function msg(el, kind, text) { el.insertAdjacentHTML("beforeend", `<div class="msg ${kind}">${esc(text)}</div>`); }
+function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function rotate(el, list, every = 1600) {
+  let items = shuffle(list), i = 0;
+  el.textContent = items[0];
+  const id = setInterval(() => {
+    el.classList.add("fade");
+    setTimeout(() => { i = (i + 1) % items.length; if (i === 0) items = shuffle(list); el.textContent = items[i]; el.classList.remove("fade"); }, 250);
+  }, every);
+  return () => clearInterval(id);
 }
-
-async function busy(btn, label, fn) {
-  const old = btn.textContent;
-  btn.disabled = true; btn.textContent = label;
-  try { await fn(); } finally { btn.disabled = false; btn.textContent = old; }
+async function withLoader(loaderEl, phrases, minMs, fn) {
+  loaderEl.classList.remove("hidden");
+  const stop = rotate(loaderEl.querySelector(".phrase"), phrases);
+  const t0 = Date.now();
+  try { return await fn(); } finally { await sleep(Math.max(0, minMs - (Date.now() - t0))); stop(); loaderEl.classList.add("hidden"); }
 }
+const fmtDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const fmtTime = (iso) => new Date(iso).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
+function addDays(d, n) { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x; }
+
+// ---------- navigation (stepper + browser back) ----------
+const ORDER = ["request", "review", "planning", "compare", "approved"];
+function go(step, push = true) {
+  state.visited.add(step);
+  $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${step}`));
+  const idx = ORDER.indexOf(step);
+  $$(".st").forEach((s) => {
+    const name = s.dataset.step, i = ORDER.indexOf(name);
+    s.classList.toggle("active", i === idx);
+    s.classList.toggle("done", state.visited.has(name) && i !== idx);
+    s.classList.toggle("clickable", state.visited.has(name) && name !== "planning" && i !== idx);
+  });
+  if (step === "compare") $("#stale-box").classList.toggle("hidden", !state.stale);
+  if (step === "approved" && state.map) setTimeout(() => state.map.invalidateSize(), 50);
+  if (push && step !== "planning") history.pushState({ step }, "", `#${step}`);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+$$(".st").forEach((s) => s.addEventListener("click", () => { if (s.classList.contains("clickable")) go(s.dataset.step); }));
+window.addEventListener("popstate", (e) => { const st = e.state?.step; if (st && state.visited.has(st)) go(st, false); });
+$$("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
 
 // ---------- setup ----------
 async function init() {
   const meta = await api("/api/meta");
   state.meta = meta;
-  $("#disclaimer").textContent = meta.disclaimer;
-  $("#ai-status").textContent = meta.ai_configured ? "AI connected (Aivana)" : "AI not configured: use the form";
+  const pills = [["AI (Aivana)", meta.ai_configured, "on", "no key"], ["Hotel prices", meta.live.enabled && meta.live.serpapi, "live", "estimates"],
+                 ["Routes", meta.live.enabled && meta.live.ors, "live", "estimates"], ["Restaurants", meta.live.enabled && meta.live.osm, "OpenStreetMap", "data pack"]];
+  $("#status").innerHTML = pills.map(([n, on, y, no]) => `<span class="pill ${on ? "on" : "off"}">${n}: ${on ? y : no}</span>`).join("");
+  $("#examples").innerHTML = EXAMPLES.map((e, i) => `<button class="chip" data-ex="${i}">Try: “${esc(e.slice(0, 50))}…”</button>`).join("");
+  $$("[data-ex]").forEach((b) => b.addEventListener("click", () => { $("#free-text").value = EXAMPLES[b.dataset.ex]; }));
   const sel = $("#opponent");
-  for (const g of meta.games) {
-    const opt = document.createElement("option");
-    opt.value = g.opponent;
-    opt.textContent = `${g.date} · at ${g.opponent} (${g.city}, ${g.state})${g.kickoff_local ? "" : " · time TBD"}`;
-    if (g.scenario === "main") opt.selected = true;
-    sel.appendChild(opt);
+  for (const v of meta.venues) {
+    const o = document.createElement("option");
+    o.value = v.opponent; o.textContent = `${v.opponent} · ${v.venue} (${v.city}, ${v.state})`;
+    sel.appendChild(o);
   }
+  $("#game-date").min = meta.today;
+  $("#game-date").value = addDays(meta.today, meta.min_lead_days).toISOString().slice(0, 10);
+  $("#kickoff").value = meta.venues[0]?.default_kickoff || "19:00";
+  sel.addEventListener("change", () => { $("#kickoff").value = selectedVenue()?.default_kickoff || $("#kickoff").value; });
+  $("#game-date").addEventListener("change", updateSimulateBox);
   renderSettings(meta.settings);
+  updateSimulateBox();
+  // any change after planning marks the packages as stale
+  $("#view-review").addEventListener("input", () => { if (state.plan) state.stale = requestKey() !== state.planKey; validateForm(); });
+  $("#view-review").addEventListener("change", () => { if (state.plan) state.stale = requestKey() !== state.planKey; validateForm(); });
+  history.replaceState({ step: "request" }, "", "#request");
+  go("request", false);
 }
 
 function renderSettings(settings) {
-  const box = $("#settings");
-  const labels = {
-    players_per_room: "Players per room", staff_per_room: "Coaches/staff per room",
-    seat_buffer_per_bus: "Seats kept free per bus", seats_per_bus_override: "Seats per bus (override)",
-    meal_gap_before_game: "Hours between last meal and kickoff", arrive_city_hours_before_game: "Arrive in city (hours before game)",
-    max_hotel_travel_min: "Max hotel to stadium (minutes)", charter_rate_factor: "Charter rate factor (× $117/h)",
-  };
+  const labels = { players_per_room: "Players per room", staff_per_room: "Coaches/staff per room", seat_buffer_per_bus: "Seats kept free per bus",
+    seats_per_bus_override: "Seats per bus (override)", meal_gap_before_game: "Hours between last meal and kickoff",
+    arrive_city_hours_before_game: "Arrive in city (hours before game)", max_hotel_travel_min: "Max hotel to stadium (minutes)",
+    charter_rate_factor: "Bus rate multiplier" };
   let html = "";
   for (const [key, s] of Object.entries(settings)) {
     if (key === "meal_per_diem_usd") {
-      for (const m of ["breakfast", "lunch", "dinner"]) {
-        html += `<label>Meal allowance: ${m} (USD)
-          <input data-setting="meal_per_diem_usd" data-meal="${m}" type="number" min="0" max="200" value="${s.value[m]}">
-          <div class="origin">${esc(s.origin)}</div></label>`;
-      }
+      for (const m of ["breakfast", "lunch", "dinner"]) html += `<label>Meal allowance: ${m} (USD)<input data-setting="meal_per_diem_usd" data-meal="${m}" type="number" min="0" max="200" value="${s.value[m]}"><div class="origin">${esc(s.origin)}</div></label>`;
       continue;
     }
     const [lo, hi] = s.range || [];
-    html += `<label>${esc(labels[key] || key)}
-      <input data-setting="${key}" type="number" step="any" ${lo != null ? `min="${lo}" max="${hi}"` : ""} value="${s.value ?? ""}" placeholder="${s.value == null ? "auto" : ""}">
-      <div class="origin">${esc(s.origin)}</div></label>`;
+    html += `<label>${esc(labels[key] || key)}<input data-setting="${key}" type="number" step="any" ${lo != null ? `min="${lo}" max="${hi}"` : ""} value="${s.value ?? ""}" placeholder="${s.value == null ? "auto" : ""}"><div class="origin">${esc(s.origin)}</div></label>`;
   }
-  box.innerHTML = html;
+  $("#settings").innerHTML = html;
 }
 
-// ---------- read form / settings ----------
+// ---------- date rule + form validation ----------
+function selectedVenue() { return state.meta.venues.find((v) => v.opponent === $("#opponent").value); }
+function updateSimulateBox() {
+  const d = $("#game-date").value; if (!d) { $("#simulate-box").classList.add("hidden"); return; }
+  const minDate = addDays(state.meta.today, state.meta.min_lead_days), gameDate = new Date(d + "T12:00:00");
+  const past = gameDate < minDate;
+  $("#simulate-box").classList.toggle("hidden", !past);
+  if (past) {
+    const eq = new Date(minDate); eq.setDate(eq.getDate() + ((gameDate.getDay() - minDate.getDay() + 7) % 7));
+    const f = (x) => x.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+    const when = gameDate < new Date(state.meta.today + "T00:00:00") ? "is in the past" : `is less than ${state.meta.min_lead_days} days away`;
+    $("#simulate-text").textContent = `${f(gameDate)} ${when}. FalconAway only plans future trips, so it can price the same trip on ${f(eq)} (next equivalent ${gameDate.toLocaleDateString("en-US", { weekday: "long" })}) with current prices.`;
+  }
+}
+function validateForm() {
+  const r = readRequest(), errs = [];
+  if (!r.date) errs.push("Enter the game date.");
+  if (!r.players) errs.push("Enter the number of players.");
+  if (r.date && r.earliest_departure) {
+    const kick = `${r.date}T${r.kickoff_local || "23:59"}`;
+    if (r.earliest_departure >= kick) errs.push("The earliest departure must be before the game. The team cannot leave after kickoff.");
+  }
+  $("#form-errors").innerHTML = errs.map((e) => `<div class="msg error">${esc(e)}</div>`).join("");
+  $("#btn-plan").disabled = errs.length > 0;
+  return errs.length === 0;
+}
+
+// ---------- form ----------
 function readRequest() {
   const f = new FormData($("#req-form"));
   const num = (k) => (f.get(k) === "" || f.get(k) == null ? null : Number(f.get(k)));
   return {
-    opponent: f.get("opponent"),
+    opponent: f.get("opponent"), date: f.get("date") || null, kickoff_local: f.get("kickoff_local") || null,
     players: num("players"), coaches: num("coaches") ?? 0, staff: num("staff") ?? 0,
     earliest_departure: f.get("earliest_departure") || null,
-    budget_cap_usd: num("budget_cap_usd") || null,
-    lodging_cap_per_night_usd: num("lodging_cap_per_night_usd") || null,
-    preferences: {
-      no_fast_food: f.get("no_fast_food") === "on",
-      breakfast_included: f.get("breakfast_included") === "on",
-      preferred_cuisines: (f.get("preferred_cuisines") || "").split(",").map((s) => s.trim()).filter(Boolean),
-    },
+    budget_cap_usd: num("budget_cap_usd") || null, lodging_cap_per_night_usd: num("lodging_cap_per_night_usd") || null,
+    simulate_future: !$("#simulate-box").classList.contains("hidden") && $("#simulate").checked,
+    preferences: { breakfast_included: f.get("breakfast_included") === "on",
+                   preferred_cuisines: (f.get("preferred_cuisines") || "").split(",").map((s) => s.trim()).filter(Boolean) },
   };
 }
-
 function readSettings() {
   const out = {};
-  const defaults = state.meta.settings;
-  document.querySelectorAll("[data-setting]").forEach((inp) => {
+  $$("[data-setting]").forEach((inp) => {
     const key = inp.dataset.setting;
     if (key === "meal_per_diem_usd") {
-      out.meal_per_diem_usd = out.meal_per_diem_usd || { ...defaults.meal_per_diem_usd.value };
-      out.meal_per_diem_usd[inp.dataset.meal] = Number(inp.value);
-      return;
+      out.meal_per_diem_usd = out.meal_per_diem_usd || { ...state.meta.settings.meal_per_diem_usd.value };
+      out.meal_per_diem_usd[inp.dataset.meal] = Number(inp.value); return;
     }
     if (inp.value === "") { if (key === "seats_per_bus_override") out[key] = null; return; }
     out[key] = Number(inp.value);
   });
   return out;
 }
-
+const requestKey = () => JSON.stringify([readRequest(), readSettings()]);
 function fillForm(req) {
   const form = $("#req-form");
   if (req.opponent) form.opponent.value = req.opponent;
-  for (const k of ["players", "coaches", "staff", "budget_cap_usd", "lodging_cap_per_night_usd"]) {
-    form[k].value = req[k] ?? "";
-  }
+  if (req.date) form.date.value = req.date;
+  form.kickoff_local.value = req.kickoff_local || selectedVenue()?.default_kickoff || "";
+  for (const k of ["players", "coaches", "staff", "budget_cap_usd", "lodging_cap_per_night_usd"]) form[k].value = req[k] ?? "";
   form.earliest_departure.value = req.earliest_departure || "";
-  form.no_fast_food.checked = !!req.preferences?.no_fast_food;
   form.breakfast_included.checked = !!req.preferences?.breakfast_included;
   form.preferred_cuisines.value = (req.preferences?.preferred_cuisines || []).join(", ");
+  updateSimulateBox(); validateForm();
 }
 
-// ---------- step 1: parse ----------
-$("#btn-parse").addEventListener("click", (e) => busy(e.target, "Reading…", async () => {
-  const out = $("#parse-msgs"); out.innerHTML = "";
+// ---------- 1 → 2: read the request ----------
+$("#btn-parse").addEventListener("click", async (e) => {
+  const out = $("#request-msgs"); out.innerHTML = "";
+  e.target.disabled = true;
   try {
-    const r = await api("/api/parse", { text: $("#free-text").value });
+    const r = await withLoader($("#parse-loader"), PHRASES.parse, 2200, () => api("/api/parse", { text: $("#free-text").value }));
     fillForm(r.request);
-    msg(out, "ok", "Form filled from your text. Please review every field before computing.");
-    r.missing.forEach((m) => msg(out, "warn", `Not stated in your text: ${m}`));
-    r.warnings.forEach((w) => msg(out, "warn", w));
-  } catch (err) { msg(out, "error", err.message); }
-}));
+    const rm = $("#review-msgs"); rm.innerHTML = "";
+    msg(rm, "ok", "Filled from your text by the AI. Please check every field.");
+    r.missing.forEach((m) => msg(rm, "warn", `Not stated in your text: ${m}`));
+    r.warnings.forEach((w) => msg(rm, "warn", w));
+    go("review");
+  } catch (err) { msg(out, "error", err.message); } finally { e.target.disabled = false; }
+});
+$("#btn-manual").addEventListener("click", () => { $("#review-msgs").innerHTML = ""; validateForm(); go("review"); });
 
-// ---------- step 2: plan ----------
-$("#btn-plan").addEventListener("click", (e) => busy(e.target, "Computing…", async () => {
-  const out = $("#parse-msgs"); out.innerHTML = "";
+// ---------- 2 → 3 → 4: plan with live progress ----------
+async function* streamEvents(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok || !res.body) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Error ${res.status}`); }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) yield JSON.parse(line); }
+  }
+}
+$("#btn-plan").addEventListener("click", async () => {
+  if (!validateForm()) return;
+  if (state.plan && !state.stale && requestKey() === state.planKey) { go("compare"); return; } // nothing changed
+  await runPlanning();
+});
+$("#btn-recalc").addEventListener("click", () => runPlanning());
+
+async function runPlanning() {
+  state.request = readRequest(); state.settings = readSettings();
+  const key = requestKey();
+  go("planning", false);
+  $("#planning-msgs").innerHTML = "";
+  $("#planning-title").textContent = "Planning your trip…";
+  const ids = state.meta.live.enabled ? ["validate", "route", "hotels", "restaurants", "times", "pricing"] : ["validate", "pricing"];
+  $("#plan-steps").innerHTML = ids.map((id) => `<li class="pending" id="step-${id}" style="opacity:.45"><span class="ic"></span><span class="txt"><b>${STEP_LABELS[id]}</b><small>Waiting…</small></span></li>`).join("");
+  const bar = $("#plan-bar"); bar.style.width = "4%";
+  const stop = rotate($("#plan-phrase"), PHRASES.plan, 1500);
+  const finished = new Set();
+  let result = null;
   try {
-    state.lastRequest = readRequest();
-    state.lastSettings = readSettings();
-    state.plan = await api("/api/plan", { request: state.lastRequest, settings: state.lastSettings });
-    state.rec = null;
+    for await (const ev of streamEvents("/api/plan/stream", { request: state.request, settings: state.settings })) {
+      await sleep(650);
+      if (ev.type === "error") throw new Error(ev.error);
+      if (ev.type === "result") { result = ev.data; continue; }
+      const li = $(`#step-${ev.id}`); if (!li) continue;
+      li.className = ev.status; li.style.opacity = 1;
+      li.querySelector(".ic").textContent = ev.status === "done" ? "✓" : ev.status === "fallback" ? "!" : "";
+      li.querySelector("small").textContent = ev.message;
+      if (ev.status !== "running") finished.add(ev.id);
+      bar.style.width = `${Math.max(4, (finished.size / ids.length) * 100)}%`;
+    }
+    if (!result) throw new Error("Planning did not finish. Please try again.");
+    bar.style.width = "100%"; $("#planning-title").textContent = "Done! Here are your options.";
+    await sleep(700);
+    Object.assign(state, { plan: result, rec: null, planKey: key, stale: false });
+    state.visited.delete("approved");
     $("#recommendation").innerHTML = "";
-    $("#step-approved").classList.add("hidden");
-    renderPlan();
-    $("#step-packages").classList.remove("hidden");
-    $("#step-recommend").classList.remove("hidden");
-    $("#step-packages").scrollIntoView({ behavior: "smooth" });
-  } catch (err) { msg(out, "error", err.message); }
-}));
+    renderPlan(); go("compare");
+  } catch (err) {
+    $("#planning-title").textContent = "We couldn't plan this trip";
+    msg($("#planning-msgs"), "error", err.message);
+    $("#planning-msgs").insertAdjacentHTML("beforeend", `<div class="row"><button class="link" id="back-review">← Back to the details</button></div>`);
+    $("#back-review").addEventListener("click", () => go("review"));
+  } finally { stop(); }
+}
 
+// ---------- 4: compare ----------
 function flagList(flags) {
   if (!flags.length) return "";
   return `<ul class="flags">${flags.map((f) => `<li class="${f.level}">${esc(f.message)}${f.source ? ` <a href="${esc(f.source)}" target="_blank" rel="noopener">source</a>` : ""}</li>`).join("")}</ul>`;
 }
-
-function renderPlan() {
-  const p = state.plan;
-  const g = p.game;
-  $("#trip-summary").innerHTML = `${esc(g.date)} at <b>${esc(g.opponent)}</b>, ${esc(g.venue)} (${esc(g.city)}, ${esc(g.state)}) ·
-    kickoff ${esc(g.kickoff_local)} local · ${p.travelers.total} travelers · ${p.route.distance_mi} mi, about ${Math.round(p.route.drive_min / 6) / 10} h each way
-    <span class="muted">(${p.route.source === "estimate_pending_api" ? "estimated route" : "route from " + esc(p.route.source)})</span>`;
-  const recId = state.rec?.recommendation.recommended_option_id;
-  const opts = Object.fromEntries((state.rec?.recommendation.options || []).map((o) => [o.id, o]));
-  $("#packages").innerHTML = p.packages.map((k) => {
-    const o = opts[k.id];
-    const lodging = k.lodging
-      ? `<div class="kv"><b>Hotel:</b> ${esc(k.lodging.name)} · ${k.lodging.travel_min_to_venue} min to venue · ${k.lodging.rooms.total} rooms
-         (${k.lodging.rooms.players} players, ${k.lodging.rooms.coaches_staff} coaches/staff, ${k.lodging.rooms.drivers} driver) · ${money(k.lodging.price_per_night_usd)}/night (${esc(k.lodging.price_source)})</div>`
-      : `<div class="kv"><b>Hotel:</b> none</div>`;
-    const meals = k.meals.map((m) => `${m.meal}${m.post_game ? " (after game)" : ""}${m.type === "group" ? ` · team dinner at ${esc(m.group.name)}` : ""}`).join(", ");
-    return `<article class="pkg ${k.feasible ? "" : "infeasible"} ${recId === k.id ? "recommended" : ""}">
-      ${recId === k.id ? `<span class="badge rec">AI recommends</span>` : ""}
-      <div><span class="badge ${k.feasible ? "ok" : "bad"}">${k.feasible ? "Feasible" : "Not feasible"}</span></div>
-      <h3>${esc(k.id)} · ${esc(k.name)}</h3>
-      <div class="idea">${esc(k.idea)}</div>
-      <div class="total">${money(k.costs_usd.total)} <small>estimated total</small></div>
-      <div class="breakdown">
-        <span>Transport</span><span>${money(k.costs_usd.transport)}</span>
-        <span>Lodging</span><span>${money(k.costs_usd.lodging)}</span>
-        <span>Meals</span><span>${money(k.costs_usd.meals)}</span>
-      </div>
-      <div class="kv"><b>Leave:</b> ${esc(k.timeline.depart_home)} · <b>Arrive:</b> ${esc(k.timeline.arrive_city)}</div>
-      <div class="kv"><b>Home:</b> ${esc(k.timeline.return_home)}</div>
-      <div class="kv"><b>Bus:</b> ${k.transport.count} × ${esc(k.transport.vendor)} ${esc(k.transport.vehicle_type)} (${k.transport.seats_per_bus} usable seats${k.transport.restroom ? ", restroom" : ", no restroom"}) · rate: ${esc(k.transport.rate_source)}</div>
-      ${lodging}
-      <div class="kv"><b>Meals:</b> ${meals || "none"}</div>
-      ${flagList(k.flags)}
-      ${o ? `<div class="proscons"><div class="pros"><h4>AI: pros</h4><ul>${o.pros.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
-             <div class="cons"><h4>AI: cons</h4><ul>${o.cons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>` : ""}
-      ${k.feasible ? `<button class="${recId === k.id ? "primary" : ""}" data-approve="${esc(k.id)}">Approve ${esc(k.id)}</button>` : ""}
-    </article>`;
-  }).join("");
-  $("#trip-flags").innerHTML = `<h4>Trip notices</h4>${flagList(p.trip_flags)}`;
-  document.querySelectorAll("[data-approve]").forEach((b) => b.addEventListener("click", () => approve(b.dataset.approve, b)));
+function bars(k, feasible) {
+  const metrics = [
+    ["Total cost", (p) => p.costs_usd.total, (v) => money(v), "low"],
+    ["Rest before the game", (p) => p.metrics.rest_hours_before_game, (v) => `${v} h`, "high"],
+    ["Hotel to stadium", (p) => p.metrics.hotel_minutes, (v) => (v == null ? "no hotel" : `${Math.round(v)} min`), "low"],
+    ["Home by", (p) => Date.parse(p.metrics.home_iso), () => fmtTime(k.metrics.home_iso), "low"],
+  ];
+  return `<div class="bars">${metrics.map(([label, get, show, better]) => {
+    const vals = feasible.map(get).filter((v) => v != null);
+    const v = get(k);
+    let pct = 0, best = false;
+    if (v != null && vals.length) {
+      const lo = Math.min(...vals, v), hi = Math.max(...vals, v);
+      const score = hi === lo ? 1 : better === "low" ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo);
+      pct = 25 + score * 75; best = score === 1 && vals.length > 1;
+    }
+    return `<div class="m"><span>${label}</span><div class="track"><i class="${best ? "best" : ""}" style="width:${pct}%"></i></div><b>${show(v)}</b></div>`;
+  }).join("")}<small class="muted">Longer bar = better for that measure.</small></div>`;
 }
 
-// ---------- step 3: recommend ----------
-$("#btn-recommend").addEventListener("click", (e) => busy(e.target, "Thinking…", async () => {
+function renderPlan() {
+  const p = state.plan, g = p.game;
+  $("#trip-summary").innerHTML = `<b>at ${esc(g.opponent)}</b><span>${esc(g.venue)}, ${esc(g.city)} ${esc(g.state)}</span>
+    <span class="tag">${fmtDate(g.date)} · kickoff ${esc(g.kickoff_local)} local</span><span class="tag">${p.travelers.total} travelers</span>
+    <span class="tag">${Math.round(p.route.distance_mi)} mi · ${(p.route.drive_min / 60).toFixed(1)} h each way</span>
+    <span class="tag">↩ return right after the game</span>
+    ${g.simulated ? `<span class="tag sim">Simulated date (entered: ${fmtDate(g.original_date)})</span>` : ""}
+    ${g.kickoff_assumed ? `<span class="tag sim">Kickoff time assumed</span>` : ""}`;
+  const srcFlags = p.trip_flags.filter((f) => f.code === "DATA-SOURCE");
+  $("#sources").innerHTML = srcFlags.length ? srcFlags.map((f) => `<span class="src ${f.level === "info" ? "live" : "est"}">${esc(f.message.split(":")[0])}</span>`).join("")
+    : `<span class="src est">Data pack (live data off)</span>`;
+
+  const recId = state.rec?.recommendation.recommended_option_id;
+  const opts = Object.fromEntries((state.rec?.recommendation.options || []).map((o) => [o.id, o]));
+  const feasible = p.packages.filter((k) => k.feasible);
+  const ref = feasible.find((k) => k.id === recId) || feasible.reduce((a, b) => (a.costs_usd.total <= b.costs_usd.total ? a : b));
+  const ordered = [...p.packages].sort((a, b) => (b.feasible - a.feasible) || ((b.id === recId) - (a.id === recId)) || a.id.localeCompare(b.id));
+
+  $("#packages").innerHTML = ordered.map((k) => {
+    const o = opts[k.id], L = k.lodging, isRec = recId === k.id;
+    const delta = k.feasible && k.id !== ref.id ? k.costs_usd.total - ref.costs_usd.total : null;
+    const head = k.feasible
+      ? `<div class="badges">${isRec ? `<span class="badge rec-inline">★ AI recommends</span>` : ""}${k.badges.map((b) => `<span class="badge good">${esc(b)}</span>`).join("")}</div>`
+      : `<div class="badges"><span class="badge bad">Not feasible as planned</span></div>`;
+    const fix = !k.feasible ? `<div class="fixbox"><b>How to make it work</b><ul>${k.fixes.map((f) => `<li>${esc(f.label)}${f.extra_cost_usd ? ` · about +${money(f.extra_cost_usd)}` : ""}${f.note ? ` <small>(${esc(f.note)})</small>` : ""}</li>`).join("")}</ul>
+        ${k.total_with_fix_usd !== k.costs_usd.total ? `<div>Estimated total with the fix: <b>${money(k.total_with_fix_usd)}</b></div>` : ""}</div>` : "";
+    const hotel = L ? `<div class="kv"><b>Hotel:</b> ${L.url ? `<a href="${esc(L.url)}" target="_blank" rel="noopener">${esc(L.name)}</a>` : esc(L.name)} · ${Math.round(L.travel_min_to_venue)} min to the stadium · ${L.rooms.total} rooms (${L.rooms.players} players, ${L.rooms.coaches_staff} coaches/staff, ${L.rooms.drivers} driver) · ${money(L.price_per_night_usd)}/night <small>(${L.price_source === "serpapi_google_hotels" ? "live price" : esc(L.price_source)})</small></div>`
+      : `<div class="kv"><b>Hotel:</b> none</div>`;
+    const meals = k.meals.map((m) => `${m.meal}${m.post_game ? " (after game)" : ""}${m.type === "group" ? ` · team dinner at ${esc(m.group.name)} (${esc(m.group.cuisine)})` : ""}`).join(", ");
+    const otherFlags = k.flags.filter((f) => f.level !== "block" && (f.level !== "info" || f.code.startsWith("PREF") || f.code.startsWith("CONFIRM")));
+    return `<article class="pkg ${k.feasible ? "" : "infeasible"} ${isRec ? "recommended" : ""}">
+      ${head}
+      <h3>${esc(k.id)} · ${esc(k.name)}</h3>
+      <div class="idea">${esc(k.idea)}</div>
+      <div class="total"><span class="amt">${money(k.costs_usd.total)}</span> <small>estimated</small>${delta != null ? `<span class="delta ${delta > 0 ? "up" : "down"}">${delta > 0 ? "+" : "−"}${money(Math.abs(delta))} vs ${esc(ref.id)}</span>` : ""}</div>
+      ${!k.feasible ? `<p class="why">${esc(k.flags.filter((f) => f.level === "block").map((f) => f.message).join(" "))}</p>${fix}` : bars(k, feasible)}
+      ${o ? `<div class="proscons"><div class="pros"><h4>AI · pros</h4><ul>${o.pros.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div><div class="cons"><h4>AI · cons</h4><ul>${o.cons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>` : ""}
+      <details class="more"><summary>Details</summary>
+        <div class="breakdown"><span>Transport</span><span>${money(k.costs_usd.transport)}</span><span>Lodging</span><span>${money(k.costs_usd.lodging)}</span><span>Meals</span><span>${money(k.costs_usd.meals)}</span></div>
+        <div class="kv"><b>Leave:</b> ${esc(k.timeline.depart_home)}</div>
+        <div class="kv"><b>Arrive:</b> ${esc(k.timeline.arrive_city)} · <b>Home:</b> ${esc(k.timeline.return_home)}</div>
+        <div class="kv"><b>Bus:</b> ${k.transport.count} × ${esc(k.transport.vendor)} ${esc(k.transport.vehicle_type)} (${k.transport.seats_per_bus} usable seats${k.transport.restroom ? ", restroom" : ", no restroom"})</div>
+        ${hotel}<div class="kv"><b>Meals:</b> ${meals || "none"}</div>${flagList(otherFlags)}
+      </details>
+      ${k.feasible ? `<button class="${isRec ? "primary" : ""}" data-choose="${esc(k.id)}">Choose this plan</button>` : ""}
+    </article>`;
+  }).join("");
+  $("#ruled-out").innerHTML = p.ruled_out.length ? `<p class="muted">Ruled out: ${p.ruled_out.map((r) => `<b>${esc(r.name)}</b> (${esc(r.reasons.join(" "))})`).join("; ")}</p>` : "";
+  renderCompared(p.compared);
+  $("#trip-flags").innerHTML = flagList(p.trip_flags) + `<p class="muted">${esc(p.disclaimer)}</p>`;
+  $$("[data-choose]").forEach((b) => b.addEventListener("click", () => choose(b.dataset.choose, b)));
+}
+
+function renderCompared(c) {
+  const live = (s) => (s === "serpapi_google_hotels" ? `<span class="src live mini">live</span>` : `<span class="src est mini">estimate</span>`);
+  const hotels = c.hotels.map((h) => `<tr class="${h.within_limit ? "" : "dim"}"><td>${h.url ? `<a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.name)}</a>` : esc(h.name)}</td>
+    <td>${money(h.price_per_night_usd)}</td><td>${h.travel_min_to_venue != null ? Math.round(h.travel_min_to_venue) + " min" : "–"}</td>
+    <td>${h.breakfast ? "yes" : "–"}</td><td>${live(h.source)}</td><td>${h.chosen_by.length ? `<b>${h.chosen_by.join(", ")}</b>` : h.within_limit ? "" : "too far / over cap"}</td></tr>`).join("");
+  const rests = c.restaurants.map((r) => `<tr class="${r.excluded ? "dim" : ""}"><td>${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name)}</td>
+    <td>${esc(r.cuisine)}</td><td>~${money(r.price_per_person_usd)}</td><td>${r.travel_min != null ? Math.round(r.travel_min) + " min" : "–"}</td>
+    <td>${r.chosen_by.length ? `<b>team dinner (${r.chosen_by.join(", ")})</b>` : esc(r.excluded)}</td></tr>`).join("");
+  $("#compared").innerHTML = `<h4>Hotels (${c.hotels.length})</h4><table class="cmp"><tr><th>Hotel</th><th>Per night</th><th>To stadium</th><th>Breakfast</th><th>Price</th><th>Used by</th></tr>${hotels}</table>
+    <h4>Restaurants (${c.restaurants.length})</h4><table class="cmp"><tr><th>Restaurant</th><th>Cuisine</th><th>Per person</th><th>Drive</th><th>Use</th></tr>${rests}</table>
+    <p class="muted">Restaurant prices are estimates by type. Hotel prices marked live are public Google Hotels rates for the night before the game, not group quotes.</p>`;
+}
+
+$("#btn-recommend").addEventListener("click", async (e) => {
   const out = $("#recommendation"); out.innerHTML = "";
+  e.target.disabled = true;
   try {
-    const r = await api("/api/recommend", { request: state.lastRequest, settings: state.lastSettings, priorities: $("#priorities").value });
+    const r = await withLoader($("#rec-loader"), PHRASES.rec, 2500, () =>
+      api("/api/recommend", { request: state.request, settings: state.settings, priorities: $("#priorities").value }));
     state.plan = r.plan; state.rec = r;
     renderPlan();
     const rec = r.recommendation;
-    out.innerHTML = `<div class="headline">${esc(rec.headline)}</div>
+    out.innerHTML = `<div class="headline">★ ${esc(rec.headline)}</div>
       ${rec.watch_outs.length ? `<div class="muted">Check before booking:</div><ul>${rec.watch_outs.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
-      <div class="muted">Pros and cons are shown on each package. You decide: approve any feasible package.</div>`;
+      <div class="muted">You decide: choose any feasible package.</div>`;
     r.warnings.forEach((w) => msg(out, "warn", w));
-    $("#step-packages").scrollIntoView({ behavior: "smooth" });
-  } catch (err) { msg(out, "error", err.message); }
-}));
+  } catch (err) { msg(out, "error", err.message); } finally { e.target.disabled = false; }
+});
 
-// ---------- step 4: approve (human decision) ----------
-async function approve(id, btn) {
-  await busy(btn, "Approving…", async () => {
-    try {
-      const r = await api("/api/approve", {
-        request: state.lastRequest, settings: state.lastSettings, package_id: id,
-        recommended_id: state.rec?.recommendation.recommended_option_id || null,
-      });
-      const k = r.package;
-      $("#approved").innerHTML = `<div class="msg ok">Package ${esc(k.id)} (${esc(k.name)}) approved at ${esc(r.approved_at)} UTC
-        ${r.followed_ai === false ? "· staff chose a different package than the AI" : r.followed_ai ? "· matches the AI recommendation" : ""}.</div>
-        <p><b>${money(k.costs_usd.total)}</b> estimated · leave ${esc(k.timeline.depart_home)} · back ${esc(k.timeline.return_home)}</p>
-        <p class="muted">${esc(r.disclaimer)}</p>`;
-      $("#step-approved").classList.remove("hidden");
-      $("#step-approved").scrollIntoView({ behavior: "smooth" });
-    } catch (err) {
-      $("#approved").innerHTML = "";
-      msg($("#approved"), "error", err.message);
-      $("#step-approved").classList.remove("hidden");
-    }
-  });
+// ---------- 5: trip plan (nothing is booked) ----------
+async function choose(id, btn) {
+  btn.disabled = true;
+  try {
+    const r = await api("/api/approve", { request: state.request, settings: state.settings, package_id: id,
+                                          recommended_id: state.rec?.recommendation.recommended_option_id || null });
+    state.chosen = r;
+    renderTripPlan(r);
+    go("approved");
+    streamMemo(id);
+  } catch (err) { msg($("#recommendation"), "error", err.message); } finally { btn.disabled = false; }
 }
 
-init().catch((e) => { document.body.insertAdjacentHTML("afterbegin", `<div class="msg error">${esc(e.message)}</div>`); });
+function gmaps(lat, lon) { return `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`; }
+function gdir(from, to) { return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from)}&destination=${encodeURIComponent(to)}&travelmode=driving`; }
+
+function renderTripPlan(r) {
+  const k = r.package, g = r.game, T = k.timeline, I = T.iso, L = k.lodging, R = k.group_restaurant, V = r.venue_coords;
+  const cap = (w) => w[0].toUpperCase() + w.slice(1);
+  const steps = [
+    [I.depart_home, 0, T.depart_home, `Bus leaves BGSU (${k.transport.count} × ${k.transport.vendor})`],
+    [I.arrive_city, 1, T.arrive_city, `Arrive in ${g.city}` + (L ? ` · check in at ${L.name} (${L.rooms.total} rooms)` : "")],
+    ...k.meals.map((m) => [m.time_iso, 2, m.time, m.type === "group" ? `Team dinner at ${m.group.name}` : `${cap(m.meal)} (per diem)${m.post_game ? " after the game, to go" : m.on_road ? " on the road" : ""}`]),
+    [I.kickoff, 3, T.kickoff, `Kickoff at ${g.venue}`], [I.leave_after_game, 4, T.leave_after_game, "Bus leaves for Bowling Green"],
+    [I.return_home, 5, T.return_home, "Back at BGSU"],
+  ].sort((a, b) => (Date.parse(a[0]) - Date.parse(b[0])) || (a[1] - b[1]));
+  state.itinerary = steps;
+  const venueQ = `${g.venue}, ${g.city}, ${g.state}`;
+  const quote = encodeURIComponent(`Charter quote request - BGSU men's soccer at ${g.opponent}`);
+  const quoteBody = encodeURIComponent(`Hello,\n\nWe would like a quote for a charter trip:\n- Group: ${r.package.transport.count} vehicle(s), about ${state.plan.travelers.total} passengers plus equipment\n- From: BGSU, Bowling Green, OH\n- To: ${venueQ}\n- Depart: ${T.depart_home}\n- Return: leave ${T.leave_after_game}, back ${T.return_home}\n${L ? `- Overnight: ${L.nights} night(s) at ${L.name} (driver room needed)\n` : ""}\nThank you,\nBGSU Athletics`);
+  const todo = [
+    [`Request a firm quote from ${k.transport.vendor} (BGSU-approved charter vendor)`, `mailto:?subject=${quote}&body=${quoteBody}`, "Draft email"],
+    ...(L ? [[`Ask ${L.name} for a group rate for ${L.rooms.total} rooms`, L.url || gmaps(L.lat, L.lon), "Hotel page"]] : []),
+    ...(R ? [[`Confirm a table for ${state.plan.travelers.total} at ${R.name}`, R.url || "#", "Map / info"]] : []),
+    ["Register the trip under the BGSU Student Travel Policy", "https://www.bgsu.edu/dean-of-students/student-travel-policy", "BGSU policy"],
+    ["Pay with the BGSU purchasing card (PCard) and keep dated quotes", "https://www.bgsu.edu/policies/finance-administration/3341-6-38.html", "Purchasing policy"],
+  ];
+  $("#approved").innerHTML = `
+    <div class="notbooked">Plan selected · <b>nothing has been booked yet</b>. Use the steps below to request quotes and approval.</div>
+    <div class="plan-head"><div><h2>${esc(k.id)} · ${esc(k.name)} — at ${esc(g.opponent)}, ${fmtDate(g.date)}</h2>
+      <p class="muted">${money(k.costs_usd.total)} estimated · ${state.plan.travelers.total} travelers · ${r.followed_ai === false ? "you chose a different package than the AI" : r.followed_ai ? "matches the AI recommendation" : "no AI recommendation requested"}${g.simulated ? " · simulated date" : ""}</p></div>
+      <div class="plan-actions"><button id="btn-ics">Add to calendar (.ics)</button><button id="btn-print">Print / PDF</button></div></div>
+    <div class="plan-grid">
+      <div class="card"><h3>Where</h3><div id="map" class="map"></div>
+        <div class="links">${V ? `<a target="_blank" rel="noopener" href="${gdir("Bowling Green State University, Bowling Green, OH", venueQ)}">Route BGSU → stadium</a>` : ""}
+        ${L && L.lat ? `<a target="_blank" rel="noopener" href="${gdir(`${L.lat},${L.lon}`, venueQ)}">Hotel → stadium</a>` : ""}
+        ${V ? `<a target="_blank" rel="noopener" href="${gmaps(V.lat, V.lon)}">Stadium on Google Maps</a>` : ""}</div></div>
+      <div class="card"><h3>Itinerary</h3><ul class="timeline">${steps.map(([, , t, d]) => `<li>${esc(d)}<small>${esc(t)}</small></li>`).join("")}</ul></div>
+    </div>
+    <div class="card"><h3>Next steps</h3><ul class="todo">${todo.map(([t, href, label], i) => `<li><label class="check"><input type="checkbox" id="todo-${i}"> ${esc(t)}</label>${href && href !== "#" ? `<a class="btnlink" target="_blank" rel="noopener" href="${esc(href)}">${esc(label)}</a>` : ""}</li>`).join("")}</ul></div>
+    <div class="card memo"><div class="memo-head"><h3>Memo for the approver</h3><button id="btn-copy">Copy</button></div>
+      <div id="memo" class="memo-body"><span class="muted">Writing the memo…</span></div></div>
+    <p class="muted">${esc(r.disclaimer)}</p>
+    <div class="row no-print"><button class="link" data-back="compare">← Back to the packages</button><button class="primary" id="btn-new">Plan another trip</button></div>`;
+  $("[data-back]").addEventListener("click", () => go("compare"));
+  $("#btn-new").addEventListener("click", () => { $("#free-text").value = ""; state.visited = new Set(["request"]); go("request"); });
+  $("#btn-print").addEventListener("click", () => window.print());
+  $("#btn-ics").addEventListener("click", downloadIcs);
+  $("#btn-copy").addEventListener("click", () => navigator.clipboard?.writeText(state.memoText || ""));
+  drawMap(V, L, R, g);
+}
+
+function drawMap(V, L, R, g) {
+  const el = $("#map");
+  if (!window.L || !V) { el.innerHTML = `<p class="muted">Map unavailable (no coordinates or no internet).</p>`; el.classList.add("nomap"); return; }
+  if (state.map) { state.map.remove(); state.map = null; }
+  const m = window.L.map(el, { scrollWheelZoom: false });
+  window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(m);
+  const pts = [];
+  const add = (lat, lon, label, color) => {
+    if (lat == null || lon == null) return;
+    window.L.circleMarker([lat, lon], { radius: 9, color, fillColor: color, fillOpacity: 0.85, weight: 2 }).addTo(m).bindTooltip(label, { permanent: true, direction: "top", offset: [0, -8] });
+    pts.push([lat, lon]);
+  };
+  add(V.lat, V.lon, `⚽ ${g.venue}`, "#fe5000");
+  if (L) add(L.lat, L.lon, `🏨 ${L.name}`, "#4f2c1d");
+  if (R) add(R.lat, R.lon, `🍽 ${R.name}`, "#2f5f8a");
+  if (pts.length > 1) m.fitBounds(pts, { padding: [40, 40] }); else m.setView(pts[0], 14);
+  state.map = m;
+}
+
+function downloadIcs() {
+  const k = state.chosen.package, g = state.chosen.game;
+  const utc = (iso) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const ev = (start, mins, title) => `BEGIN:VEVENT\r\nUID:${utc(start)}-${Math.random().toString(36).slice(2)}@falconaway\r\nDTSTAMP:${utc(new Date().toISOString())}\r\nDTSTART:${utc(start)}\r\nDTEND:${utc(new Date(Date.parse(start) + mins * 60000).toISOString())}\r\nSUMMARY:${title}\r\nEND:VEVENT\r\n`;
+  const I = k.timeline.iso;
+  let body = ev(I.depart_home, 30, `Bus leaves BGSU for ${g.city}`) + ev(I.kickoff, 120, `Kickoff at ${g.venue}`) + ev(I.leave_after_game, 30, "Bus leaves for Bowling Green");
+  k.meals.filter((m) => m.type === "group").forEach((m) => { body += ev(m.time_iso, 90, `Team dinner at ${m.group.name}`); });
+  const blob = new Blob([`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//FalconAway//EN\r\n${body}END:VCALENDAR\r\n`], { type: "text/calendar" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `falconaway-${g.opponent.toLowerCase()}-${g.date}.ics`; a.click();
+}
+
+function mdToHtml(md) {
+  const lines = esc(md).split("\n"); let html = "", inList = false;
+  for (const raw of lines) {
+    const line = raw.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    if (/^#{1,6}\s/.test(line)) { if (inList) { html += "</ul>"; inList = false; } html += `<h4>${line.replace(/^#{1,6}\s/, "")}</h4>`; }
+    else if (/^\s*[-*]\s/.test(line)) { if (!inList) { html += "<ul>"; inList = true; } html += `<li>${line.replace(/^\s*[-*]\s/, "")}</li>`; }
+    else if (line.trim() === "") { if (inList) { html += "</ul>"; inList = false; } }
+    else { if (inList) { html += "</ul>"; inList = false; } html += `<p>${line}</p>`; }
+  }
+  return html + (inList ? "</ul>" : "");
+}
+async function streamMemo(id) {
+  const box = $("#memo"); state.memoText = "";
+  try {
+    const res = await fetch("/api/memo", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request: state.request, settings: state.settings, package_id: id }) });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Error ${res.status}`); }
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      state.memoText += dec.decode(value, { stream: true });
+      const [text, err] = state.memoText.split("[[ERROR]]");
+      box.innerHTML = mdToHtml(text) + (err ? `<div class="msg error">${esc(err.trim())}</div>` : `<span class="caret"></span>`);
+    }
+    box.querySelector(".caret")?.remove();
+  } catch (err) { box.innerHTML = `<div class="msg error">${esc(err.message)}</div>`; }
+}
+
+init().catch((e) => document.body.insertAdjacentHTML("afterbegin", `<div class="msg error">${esc(e.message)}</div>`));

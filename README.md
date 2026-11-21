@@ -13,12 +13,20 @@ Main demo trip: **men's soccer at Bradley (Shea Stadium, Peoria, IL), Sat Oct 3,
 1. **Request** — free text or form (opponent, players, coaches, staff, departure constraint, caps, preferences).
 2. **Aivana call 1 (structured output)** — free text → JSON request. Guardrails flag numbers that do not
    appear in the text and match the opponent to the schedule. The user reviews the form before anything is computed.
-3. **Python engine** (`app/engine.py`) — builds packages A (same day), B (balanced), C (comfort); counts
+3. **Date rule** — trips cannot be planned in the past. A past game can be *simulated* on the next equivalent
+   weekday so that prices are current (clearly labelled in the UI).
+4. **Live data** (`app/live.py`), each step streamed to the UI as it happens:
+   - Route BGSU → stadium: **OpenRouteService**
+   - Hotel prices for the night before the game: **SerpApi – Google Hotels**
+   - Restaurants near the stadium: **OpenStreetMap (Overpass)**, per-person prices estimated by type
+   - Drive times stadium → hotels/restaurants: **OpenRouteService matrix**
+   Every call is cached in `data/cache/`; if an API or key is missing the app uses the cache, then the data pack, and says so.
+5. **Python engine** (`app/engine.py`) — builds packages A (same day), B (balanced), C (comfort); counts
    buses and rooms, places meals on the timeline, prices everything, checks driver hours and BGSU policies.
-4. **Aivana call 2 (structured output)** — reads only the computed summary and returns
+6. **Aivana call 2 (structured output)** — reads only the computed summary and returns
    `recommended_option_id` (restricted to feasible IDs by the schema) plus pros/cons per option ID.
    Code checks every dollar amount the model mentions against the computed numbers.
-5. **Human approval** — staff approve any feasible package; the app records whether it matched the AI.
+7. **Human approval** — staff approve any feasible package and get an itinerary and next steps.
 
 The model never supplies prices, distances or availability. **All costs are estimates.**
 
@@ -33,7 +41,9 @@ copy .env.example .env               # macOS/Linux: cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-Open http://localhost:8000. Without a key, the form path still works; AI buttons explain what is missing.
+Open http://localhost:8000. Without keys the app still works on the data pack; the header shows what is live.
+
+Check your keys: `python scripts/check_apis.py` (uses 1 SerpApi credit).
 
 Tests (Aivana is mocked, no key needed): `pytest -q`
 Data pack check: `python scripts/validate_datapack.py`
@@ -53,7 +63,8 @@ prices are estimates labelled as such; restaurants are placeholders.
 
 ## Known limits
 
-- Prices are estimates, not vendor quotes. Drive times are estimates until `scripts/fetch_travel_times.py` is run.
+- Bus rates are benchmarks from a public university charter contract, not vendor quotes (charter companies have no public API).
+- Hotel prices are public Google Hotels rates, not negotiated group rates. Restaurant prices are estimated by type.
 - Driver hour limits and per diem values are assumptions to confirm.
 - One vehicle type per package; relief drivers are not priced.
 - Approvals are kept in memory (demo only).
