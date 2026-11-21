@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FalconAway · Away-Game Travel Planner</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">FA</span>
+    <div>
+      <h1>FalconAway</h1>
+      <p>Away-game travel planner for BGSU teams</p>
+    </div>
+  </div>
+  <span id="ai-status" class="pill"></span>
+</header>
+
+<div class="notice" id="disclaimer"></div>
+
+<main>
+  <!-- Step 1 -->
+  <section class="card" id="step-request">
+    <h2><span class="num">1</span> Trip request</h2>
+    <label for="free-text">Describe the trip in your own words</label>
+    <textarea id="free-text" rows="3">Away game at Bradley on Oct 3. 26 players, 3 coaches and 2 staff. We can't leave before 2 PM on Friday. No fast food please.</textarea>
+    <div class="row">
+      <button id="btn-parse" class="primary">Read request with AI</button>
+      <span class="hint">The AI fills the form below. You review it before anything is calculated.</span>
+    </div>
+    <div id="parse-msgs"></div>
+
+    <form id="req-form" class="grid">
+      <label>Opponent
+        <select name="opponent" id="opponent"></select>
+      </label>
+      <label>Players <input name="players" type="number" min="1" max="80" required></label>
+      <label>Coaches <input name="coaches" type="number" min="0" max="15" required></label>
+      <label>Staff <input name="staff" type="number" min="0" max="25" required></label>
+      <label>Earliest departure (Bowling Green time)
+        <input name="earliest_departure" type="datetime-local">
+      </label>
+      <label>Budget cap (USD, optional) <input name="budget_cap_usd" type="number" min="0" step="50"></label>
+      <label>Max lodging per room/night (USD, optional) <input name="lodging_cap_per_night_usd" type="number" min="0" step="5"></label>
+      <label>Preferred cuisines (comma separated) <input name="preferred_cuisines" placeholder="e.g. Italian, Mexican"></label>
+      <label class="check"><input name="no_fast_food" type="checkbox"> No fast food</label>
+      <label class="check"><input name="breakfast_included" type="checkbox"> Hotel breakfast included</label>
+    </form>
+
+    <details id="settings-box">
+      <summary>Editable settings (defaults and where they come from)</summary>
+      <div id="settings" class="grid"></div>
+    </details>
+
+    <div class="row">
+      <button id="btn-plan" class="primary">Compute packages</button>
+      <span class="hint">All math is done by the app from the data pack.</span>
+    </div>
+  </section>
+
+  <!-- Step 2 -->
+  <section class="card hidden" id="step-packages">
+    <h2><span class="num">2</span> Compare packages</h2>
+    <div id="trip-summary" class="muted"></div>
+    <div id="packages" class="packages"></div>
+    <div id="trip-flags"></div>
+  </section>
+
+  <!-- Step 3 -->
+  <section class="card hidden" id="step-recommend">
+    <h2><span class="num">3</span> AI recommendation</h2>
+    <label for="priorities">Anything to prioritize? (optional)</label>
+    <input id="priorities" placeholder="e.g. players must be well rested; keep costs down">
+    <div class="row">
+      <button id="btn-recommend" class="primary">Ask AI to recommend</button>
+      <span class="hint">The AI only reads the computed packages. It never sets prices.</span>
+    </div>
+    <div id="recommendation"></div>
+  </section>
+
+  <section class="card hidden" id="step-approved">
+    <h2><span class="num">4</span> Approved</h2>
+    <div id="approved"></div>
+  </section>
+</main>
+
+<footer>Data: synthetic roster, real public BGSU policies and schedule, estimated prices. Team Two Neurons · BGSU Hackathon 2026.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

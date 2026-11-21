@@ -1,0 +1,32 @@
+id,display_name,role,gender,traveling,origin
+P01,Player 01,player,M,true,synthetic
+P02,Player 02,player,M,true,synthetic
+P03,Player 03,player,M,true,synthetic
+P04,Player 04,player,M,true,synthetic
+P05,Player 05,player,M,true,synthetic
+P06,Player 06,player,M,true,synthetic
+P07,Player 07,player,M,true,synthetic
+P08,Player 08,player,M,true,synthetic
+P09,Player 09,player,M,true,synthetic
+P10,Player 10,player,M,true,synthetic
+P11,Player 11,player,M,true,synthetic
+P12,Player 12,player,M,true,synthetic
+P13,Player 13,player,M,true,synthetic
+P14,Player 14,player,M,true,synthetic
+P15,Player 15,player,M,true,synthetic
+P16,Player 16,player,M,true,synthetic
+P17,Player 17,player,M,true,synthetic
+P18,Player 18,player,M,true,synthetic
+P19,Player 19,player,M,true,synthetic
+P20,Player 20,player,M,true,synthetic
+P21,Player 21,player,M,true,synthetic
+P22,Player 22,player,M,true,synthetic
+P23,Player 23,player,M,true,synthetic
+P24,Player 24,player,M,true,synthetic
+P25,Player 25,player,M,true,synthetic
+P26,Player 26,player,M,true,synthetic
+C01,Head Coach,coach,M,true,synthetic
+C02,Assistant Coach 1,coach,M,true,synthetic
+C03,Assistant Coach 2,coach,F,true,synthetic
+S01,Athletic Trainer,staff,F,true,synthetic
+S02,Equipment Manager,staff,M,true,synthetic

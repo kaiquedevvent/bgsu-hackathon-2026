@@ -1,0 +1,39 @@
+{
+  "_about": "Editable defaults. Every value has an origin so the app can show why it is the default. All costs are estimates.",
+  "origin_location": {
+    "value": "BGSU campus, Bowling Green, OH 43403",
+    "timezone": "America/New_York",
+    "origin": "real"
+  },
+  "arrive_city_hours_before_game": {"value": 6, "unit": "hours", "origin": "team assumption"},
+  "arrive_stadium_minutes_before_game": {"value": 90, "unit": "minutes", "origin": "assumption, to confirm"},
+  "max_hotel_travel_min": {"value": 30, "unit": "minutes", "origin": "team definition of 'near the stadium'"},
+  "players_per_room": {"value": 2, "allowed": [2, 3, 4], "origin": "hypothesis about college teams; team suggested 3-4"},
+  "staff_per_room": {"value": 1, "allowed": [1, 2], "origin": "team preference"},
+  "driver_room": {"value": "single", "origin": "hypothesis, confirm with vendor quotes"},
+  "seat_buffer_per_bus": {"value": 4, "unit": "seats", "origin": "assumption: seats kept free for equipment and bags"},
+  "seats_per_bus_override": {"value": null, "unit": "seats", "origin": "optional: when set, replaces capacity minus buffer"},
+  "day_before_departure_local": {"value": "14:00", "origin": "team example: cannot leave before 2 PM on Friday"},
+  "game_duration_hours": {"value": 2, "unit": "hours", "origin": "assumption for a soccer match incl. halftime"},
+  "post_game_departure_min": {"value": 45, "unit": "minutes", "origin": "assumption: showers, loading the bus"},
+  "game_day_bus_call_hours": {"value": 3, "unit": "hours", "origin": "assumption: driver on duty from 3h before kickoff on game day (overnight trips)"},
+  "meal_gap_before_game": {"value": 4, "unit": "hours", "origin": "team examples (12:00 game -> 8:00 breakfast; 15:00 game -> 11:00 lunch)"},
+  "meal_windows_local": {
+    "value": {"breakfast": ["07:00", "09:00"], "lunch": ["11:00", "14:00"], "dinner": ["17:00", "20:30"]},
+    "origin": "assumption"
+  },
+  "meal_per_diem_usd": {
+    "value": {"breakfast": 16, "lunch": 19, "dinner": 28},
+    "origin": "estimate based on the standard federal (GSA) meal breakdown; replace with BGSU University Travel Reimbursement Rates"
+  },
+  "charter_rate_factor": {"value": 1.5, "origin": "assumption: motorcoach costs more than the BGSU shuttle ($117/h)"},
+  "driver_meal_per_day_usd": {"value": 63, "origin": "same as one day of per diem (estimate)"},
+  "driver_max_driving_hours": {"value": 10, "origin": "federal passenger-carrier limit (FMCSA), to confirm"},
+  "driver_max_on_duty_hours": {"value": 15, "origin": "federal passenger-carrier limit (FMCSA), to confirm"},
+  "budget_cap_usd": {"value": null, "origin": "set per request"},
+  "lodging_cap_per_night_usd": {"value": null, "origin": "set per request or in the what-if chat"},
+  "coach_preferences": {
+    "value": {"no_fast_food": false, "preferred_cuisines": [], "breakfast_included": false},
+    "origin": "set by the coach in free text; parsed by Aivana into these fields; applied as filters by code"
+  }
+}

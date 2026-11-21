@@ -1,0 +1,2 @@
+from_id,to_id,from_label,to_label,distance_mi,drive_min,source,fetched_date,notes
+BGSU,BRAD-2026-10-03,BGSU campus (Bowling Green OH),Shea Stadium (Peoria IL),330,315,estimate_pending_api,2026-11-20,Replace with scripts/fetch_travel_times.py output. Clock time shifts -1h (Eastern to Central).

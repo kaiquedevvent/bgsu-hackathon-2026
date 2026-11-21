@@ -1,0 +1,58 @@
+[
+  {
+    "id": "BGSU-BUS-APPROVED",
+    "rule": "Charter buses must come from BGSU's contracted suppliers. Using any other vendor requires contacting BGSU Purchasing first.",
+    "check": "vehicle.approved_by_bgsu == false",
+    "severity": "block",
+    "message": "This vendor is not on BGSU's approved charter list. Contact BGSU Purchasing before booking.",
+    "source": "https://www.bgsu.edu/purchasing/bgsu-contracted-suppliers/charter-bus.html"
+  },
+  {
+    "id": "BGSU-SHUTTLE-RADIUS",
+    "rule": "BGSU Shuttle charters serve a 50-mile radius at $117/h with a 3-hour minimum.",
+    "check": "vehicle.vendor contains 'BGSU Shuttle' and trip.distance_mi > 50",
+    "severity": "block",
+    "message": "BGSU Shuttle only serves trips within 50 miles.",
+    "source": "https://www.bgsu.edu/parking-services/shuttle-services/charter-information.html"
+  },
+  {
+    "id": "BGSU-STUDENT-TRAVEL-REGISTRATION",
+    "rule": "Travel involving students that is more than 50 miles from campus and/or includes an overnight stay must be reported under the Student Travel Policy.",
+    "check": "trip.distance_mi > 50 or trip.nights > 0",
+    "severity": "info",
+    "message": "Register this trip under the BGSU Student Travel Policy.",
+    "source": "https://www.bgsu.edu/dean-of-students/student-travel-policy"
+  },
+  {
+    "id": "BGSU-SAME-DAY-MEALS",
+    "rule": "Employee travel: no meal reimbursement for same-day travel without an overnight stay.",
+    "check": "trip.nights == 0",
+    "severity": "warning",
+    "message": "Same-day trip: coach and staff meal per diem may not be reimbursable under BGSU rules. Student-athlete rules to confirm.",
+    "source": "https://www.bgsu.edu/finance-and-administration/controller/policies-and-forms/travel-expenses-quick-guide.html"
+  },
+  {
+    "id": "BGSU-GROUP-MEAL-NO-PER-DIEM",
+    "rule": "Per diem and meal reimbursements are not available when group meals are provided (athletic travel policy).",
+    "check": "meal.type == 'group'",
+    "severity": "calc",
+    "message": "Group meal replaces per diem for that meal - do not count both.",
+    "source": "https://www.bgsu.edu/content/bgsu/en/policies/finance-administration/3341-6-4.html"
+  },
+  {
+    "id": "BGSU-PCARD-TEAM-TRAVEL",
+    "rule": "An employee who regularly pays for multiple travelers, such as athletic team travel, must use the university purchasing card.",
+    "check": "always",
+    "severity": "info",
+    "message": "Payment method: BGSU purchasing card (PCard) for team travel expenses.",
+    "source": "https://bgsu.edu/policies/finance-administration/3341-6-47.html"
+  },
+  {
+    "id": "BGSU-QUOTES-DOCUMENTATION",
+    "rule": "Price quotes may be documented as formal vendor quotes or screenshots of online pricing. Formal competitive bidding applies to services of $50,000 or more.",
+    "check": "always",
+    "severity": "info",
+    "message": "Keep dated screenshots or vendor quotes as price documentation.",
+    "source": "https://www.bgsu.edu/policies/finance-administration/3341-6-38.html"
+  }
+]

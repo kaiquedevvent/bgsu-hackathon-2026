@@ -1,0 +1,7 @@
+restaurant_id,name,cuisine,fast_food,price_per_person_usd,group_capacity,reservation_required,travel_min_from_downtown,price_source,price_date,origin,notes
+R01,Restaurant A (placeholder),Italian,false,24,60,true,8,estimate,2026-11-20,synthetic,Replace with a real restaurant once real names are approved.
+R02,Restaurant B (placeholder),Steakhouse,false,34,40,true,6,estimate,2026-11-20,synthetic,Higher-end group dinner option.
+R03,Restaurant C (placeholder),Mexican,false,18,50,true,10,estimate,2026-11-20,synthetic,
+R04,Restaurant D (placeholder),BBQ,false,20,45,true,12,estimate,2026-11-20,synthetic,
+R05,Restaurant E (placeholder),Pizza buffet,false,14,80,false,9,estimate,2026-11-20,synthetic,Cheapest sit-down option for a large group.
+R06,Restaurant F (placeholder),Burgers (quick service),true,12,35,false,5,estimate,2026-11-20,synthetic,Fast food - filtered out when the coach says no fast food.
