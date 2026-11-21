@@ -54,6 +54,7 @@ class TripRequest(BaseModel):
     budget_cap_usd: float | None = Field(default=None, gt=0)
     lodging_cap_per_night_usd: float | None = Field(default=None, gt=0)
     preferences: Preferences = Field(default_factory=Preferences)
+    preferred_hotel: str | None = Field(default=None, max_length=120)  # staff pick from "What we compared"
     simulate_future: bool = False  # past game -> price it on the next equivalent future date
 
     @field_validator("earliest_departure")
@@ -273,6 +274,10 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
         trip_flags.insert(0, _flag("warning", "SIMULATED-DATE",
                                    f"The date entered ({date.fromisoformat(game['date']):%a %b %d, %Y}) is in the past. "
                                    f"This plan simulates the same trip on {eff_date:%a %b %d, %Y} so prices are current."))
+    if req.coaches + req.staff == 0:
+        trip_flags.insert(0, _flag("warning", "NO-SUPERVISOR",
+                                   "No coach or staff listed. BGSU student travel needs at least one university employee "
+                                   "travelling with the team.", "https://www.bgsu.edu/dean-of-students/student-travel-policy"))
     for src in live.get("sources", []):
         trip_flags.append(_flag("info" if src["live"] else "warning", "DATA-SOURCE", src["message"], src.get("url")))
     if distance > 50:
@@ -303,13 +308,17 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
             if depart.astimezone(away_tz).date() >= kickoff.date():
                 feasible = False
                 flags.append(_flag("block", "NO-OVERNIGHT", "The earliest allowed departure is on game day, so an overnight trip is not possible.",
-                                   fix={"label": "Allow leaving the day before", "extra_cost_usd": 0, "kind": "request"}))
+                                   fix={"label": "Allow leaving the day before", "extra_cost_usd": 0, "kind": "request",
+                                        "change": {"field": "earliest_departure", "op": "set",
+                                                   "value": f"{day_before}T{s['day_before_departure_local']}"}}))
         arrive = depart + drive
         if arrive > kickoff - timedelta(minutes=s["arrive_stadium_minutes_before_game"]):
             feasible = False
             flags.append(_flag("block", "LATE-ARRIVAL", f"Arrives {_fmt(arrive.astimezone(away_tz))}, too close to kickoff.",
                                fix={"label": f"Allow departure by {_fmt(latest_ok_departure.astimezone(home_tz))}",
-                                    "extra_cost_usd": 0, "kind": "request"}))
+                                    "extra_cost_usd": 0, "kind": "request",
+                                    "change": {"field": "earliest_departure", "op": "set",
+                                               "value": latest_ok_departure.astimezone(home_tz).strftime("%Y-%m-%dT%H:%M")}}))
         elif arrive > target_arrival:
             flags.append(_flag("warning", "TIGHT-ARRIVAL",
                                f"Arrives less than {s['arrive_city_hours_before_game']}h before the game."))
@@ -352,23 +361,37 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
 
         # 3) Hotel
         lodging, lodging_cost, rooms = None, 0.0, None
+        picked = _find_hotel(data["hotels"], req.preferred_hotel) if nights and req.preferred_hotel else None
+        if nights and req.preferred_hotel and not picked:
+            flags.append(_flag("warning", "HOTEL-NOT-FOUND", f"'{req.preferred_hotel}' is not in the hotel list for this trip, so the usual rule was used."))
         if nights:
-            hotels = [h for h in data["hotels"] if _num(h["travel_min_to_venue"], 999) <= s["max_hotel_travel_min"]]
-            if req.lodging_cap_per_night_usd:
-                hotels = [h for h in hotels if _num(h["price_per_night_usd"], 1e9) <= req.lodging_cap_per_night_usd]
-            if req.preferences.breakfast_included:
-                with_bf = [h for h in hotels if h["breakfast_included"] == "true"]
-                if with_bf:
-                    hotels = with_bf
-                else:
-                    flags.append(_flag("info", "PREF-BREAKFAST", "No hotel matching the other limits includes breakfast."))
+            if picked:  # the staff chose this hotel: use it even outside the limits, but say so
+                hotels = [picked]
+                flags.append(_flag("info", "HOTEL-CHOSEN", f"Hotel chosen by staff: {picked['name']}."))
+                if _num(picked["travel_min_to_venue"], 999) > s["max_hotel_travel_min"]:
+                    flags.append(_flag("warning", "HOTEL-FAR", f"{picked['name']} is {_num(picked['travel_min_to_venue']):.0f} min from the stadium "
+                                                               f"(limit {s['max_hotel_travel_min']} min)."))
+                if req.lodging_cap_per_night_usd and _num(picked["price_per_night_usd"], 0) > req.lodging_cap_per_night_usd:
+                    flags.append(_flag("warning", "HOTEL-OVER-CAP", f"{picked['name']} costs ${_num(picked['price_per_night_usd']):,.0f}/night, "
+                                                                    f"over your ${req.lodging_cap_per_night_usd:,.0f} cap."))
+            else:
+                hotels = [h for h in data["hotels"] if _num(h["travel_min_to_venue"], 999) <= s["max_hotel_travel_min"]]
+                if req.lodging_cap_per_night_usd:
+                    hotels = [h for h in hotels if _num(h["price_per_night_usd"], 1e9) <= req.lodging_cap_per_night_usd]
+                if req.preferences.breakfast_included:
+                    with_bf = [h for h in hotels if h["breakfast_included"] == "true"]
+                    if with_bf:
+                        hotels = with_bf
+                    else:
+                        flags.append(_flag("info", "PREF-BREAKFAST", "No hotel matching the other limits includes breakfast."))
             if not hotels:
                 feasible = False
                 near = [h for h in data["hotels"] if _num(h["travel_min_to_venue"], 999) <= s["max_hotel_travel_min"]]
                 fix = None
                 if near and req.lodging_cap_per_night_usd:
                     cheapest = min(_num(h["price_per_night_usd"]) for h in near)
-                    fix = {"label": f"Raise the lodging cap to ${cheapest:,.0f}/night", "extra_cost_usd": 0, "kind": "request"}
+                    fix = {"label": f"Raise the lodging cap to ${cheapest:,.0f}/night", "extra_cost_usd": 0, "kind": "request",
+                           "change": {"field": "lodging_cap_per_night_usd", "op": "set", "value": f"{cheapest:.0f}"}}
                 why = ("No hotel prices for this city right now (the live hotel search did not answer). Try again in a minute."
                        if not data["hotels"] else "No hotel fits the travel-time limit and lodging cap.")
                 flags.append(_flag("block", "NO-HOTEL", why, fix=fix))
@@ -492,19 +515,8 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
     if not feasible_pkgs:
         # Long trips: if the only thing missing is a priced extra (a relief driver), include it instead of refusing.
         for p in packages:
-            if p["fixable"] and all(x.get("kind") == "cost" for x in p["fixes"]):
-                extra = sum(x.get("extra_cost_usd", 0) for x in p["fixes"])
-                p["costs_usd"]["transport"] += extra
-                p["costs_usd"]["total"] += extra
-                p["metrics"]["total"] += extra
-                p["transport"]["relief_driver_usd"] = extra
-                p["flags"] = [f if f["level"] != "block" else
-                              {**f, "level": "warning", "fix": None,
-                               "message": f"{f['message']} Included: {f['fix']['label'].lower()} (+${f['fix']['extra_cost_usd']:,} estimate, confirm with the vendor)."}
-                              for f in p["flags"]]
-                if req.budget_cap_usd and p["costs_usd"]["total"] > req.budget_cap_usd and not any(f["code"] == "OVER-BUDGET" for f in p["flags"]):
-                    p["flags"].append(_flag("warning", "OVER-BUDGET", f"Over the budget cap by ${p['costs_usd']['total'] - req.budget_cap_usd:,.0f}."))
-                p.update(feasible=True, fixable=False, fixes=[], total_with_fix_usd=None)
+            if cost_fix_only(p):
+                apply_cost_fixes(p, req)
         feasible_pkgs = [p for p in packages if p["feasible"]]
     if not feasible_pkgs:
         reasons = "; ".join(f"{p['name']}: " + " ".join(f["message"] for f in p["flags"] if f["level"] == "block")
@@ -572,6 +584,35 @@ def plan(req: TripRequest, overrides: dict | None = None, live: dict | None = No
         "trip_flags": trip_flags,
         "packages": packages,
     }
+
+
+def _find_hotel(hotels: list[dict], name: str):
+    n = name.strip().lower()
+    return next((h for h in hotels if h["name"].lower() == n), None) or \
+        next((h for h in hotels if n in h["name"].lower()), None)
+
+
+def cost_fix_only(p: dict) -> bool:
+    """Not feasible, but every fix is a priced extra (e.g. a relief driver), not a change to the request."""
+    return (not p["feasible"] and p.get("fixable") and bool(p.get("fixes"))
+            and all(x.get("kind") == "cost" for x in p["fixes"]))
+
+
+def apply_cost_fixes(p: dict, req: "TripRequest") -> dict:
+    """Make the package feasible by including its priced fixes (code adds the cost; the rule is still met)."""
+    extra = sum(x.get("extra_cost_usd", 0) for x in p["fixes"])
+    p["costs_usd"]["transport"] += extra
+    p["costs_usd"]["total"] += extra
+    p["metrics"]["total"] += extra
+    p["transport"]["relief_driver_usd"] = extra
+    p["flags"] = [f if f["level"] != "block" else
+                  {**f, "level": "warning", "fix": None,
+                   "message": f"{f['message']} Included: {f['fix']['label'].lower()} (+${f['fix']['extra_cost_usd']:,} estimate, confirm with the vendor)."}
+                  for f in p["flags"]]
+    if req.budget_cap_usd and p["costs_usd"]["total"] > req.budget_cap_usd and not any(f["code"] == "OVER-BUDGET" for f in p["flags"]):
+        p["flags"].append(_flag("warning", "OVER-BUDGET", f"Over the budget cap by ${p['costs_usd']['total'] - req.budget_cap_usd:,.0f}."))
+    p.update(feasible=True, fixable=False, fixes=[], total_with_fix_usd=None)
+    return p
 
 
 def summary_for_model(result: dict) -> dict:

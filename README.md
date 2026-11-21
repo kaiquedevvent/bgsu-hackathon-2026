@@ -1,5 +1,7 @@
 # FalconAway · Away-Game Travel Planner
 
+![tests](https://github.com/kaiquedevvent/bgsu-hackathon-2026/actions/workflows/tests.yml/badge.svg)
+
 **Team Two Neurons · 2026 BGSU Hackathon · Project B: Away-Game Travel Planner**, built on the Aivana MMI API.
 
 FalconAway helps BGSU athletics staff plan an away trip in minutes instead of days. A coach writes the request
@@ -27,7 +29,7 @@ Open http://localhost:8000. The header shows which data sources are live.
 | Command | What it does |
 |---|---|
 | `python scripts/check_apis.py` | Checks every external API with your keys (uses 2 SerpApi searches) |
-| `pytest -q` | 63 tests; Aivana and the map APIs are mocked, so no key or network is needed |
+| `pytest -q` | 63 tests; Aivana and the map APIs are mocked, so no key or network is needed. They also run on every push (GitHub Actions) |
 | `python scripts/ai_accuracy.py` | AI accuracy test against the real Aivana API (~30k tokens), writes [`docs/ACCURACY.md`](docs/ACCURACY.md) |
 | `python scripts/validate_datapack.py` | Checks the data pack: schema, every price has a source and date, roster is synthetic |
 
@@ -142,6 +144,8 @@ years, 3 coaches, 2 staff. Schedule, venues, approved charter vendors and BGSU p
   come from Google's price range when shown, otherwise from an estimate by type.
 - Nothing is booked; the app prepares the quote request and the approval memo.
 - Return is always right after the game; longer stays are not planned yet. One vehicle type per package.
+- The engine picks the cheapest BGSU-approved vehicle that fits everyone, so a long trip can get a mini coach without a
+  restroom. A "restroom required over N hours" rule is the next thing we would add.
 - Driver-hour limits and per diem values are assumptions to confirm with BGSU and the vendor.
 - The fact check covers $, times, dates and counts, not every claim; that is why all numbers on screen come from code.
 - Approvals and token counters are kept in memory (demo); the public OpenStreetMap servers can be slow, so we use

@@ -18,7 +18,8 @@ load_dotenv()
 
 from . import ai, aivana, datapack, dates, factcheck, live, rooming, whatif  # noqa: E402  (load .env before reading the key)
 from .engine import _travelers as engine_travelers  # noqa: E402
-from .engine import DISCLAIMER, EDITABLE, PlanError, TripRequest, check_destination, effective_settings, plan, resolve_game  # noqa: E402
+from .engine import (DISCLAIMER, EDITABLE, PlanError, TripRequest, apply_cost_fixes, check_destination,  # noqa: E402
+                     cost_fix_only, effective_settings, plan, resolve_game)
 
 log = logging.getLogger("falconaway")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines print full URLs, including API keys
@@ -52,6 +53,25 @@ class WhatIfIn(PlanIn):
 class ApproveIn(PlanIn):
     package_id: str
     recommended_id: str | None = None
+    accept_fix: bool = False  # choose a package that needs a priced fix (e.g. relief driver), with the fix included
+
+
+class ApplyIn(PlanIn):
+    changes: list[dict] = Field(min_length=1, max_length=5)
+    recommend: bool = False
+
+
+def _chosen(body: ApproveIn):
+    """Recompute server-side (never trust client numbers) and return (plan, package) for the chosen ID."""
+    result = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
+    pkg = next((p for p in result["packages"] if p["id"] == body.package_id), None)
+    if not pkg:
+        raise ValueError("Unknown package.")
+    if not pkg["feasible"] and body.accept_fix and cost_fix_only(pkg):
+        apply_cost_fixes(pkg, body.request)
+    if not pkg["feasible"]:
+        raise ValueError("This package is not feasible and cannot be chosen. Apply its fix first.")
+    return result, pkg
 
 
 @app.exception_handler(PlanError)
@@ -199,6 +219,7 @@ def what_if(body: WhatIfIn):
     current = {**{k: v for k, v in req0.items() if k not in ("simulate_future",)},
                **{k: eff.get(k) for k in whatif.FIELDS if whatif.FIELDS[k][0] == "setting"},
                "meal_allowance_usd": eff["meal_per_diem_usd"], "game_date": before["game"]["date"]}
+    current["hotels_you_can_choose"] = [h["name"] for h in before["compared"]["hotels"]]
     d = ai.whatif_interpret(body.message, body.history, before, current)
     base = {"intent": d["intent"], "warnings": d["warnings"], "changed": False}
     if d["intent"] == "recommend":
@@ -208,8 +229,20 @@ def what_if(body: WhatIfIn):
         return {**base, "reply": "A different opponent or game date is a new trip. Change it on the Review step and plan again."}
     if d["intent"] != "change" or not d["changes"]:
         return {**base, "reply": d["reply"]}
+    return _apply_and_diff(body, req0, before, d["changes"], base)
+
+
+@app.post("/api/whatif/apply")
+def what_if_apply(body: ApplyIn):
+    """One-click changes from the UI (a fix button, 'use this hotel'): same validation and diff, no AI needed."""
+    before = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
+    return _apply_and_diff(body, body.request.model_dump(), before, body.changes,
+                           {"intent": "change", "warnings": [], "changed": False})
+
+
+def _apply_and_diff(body, req0: dict, before: dict, changes: list[dict], base: dict) -> dict:
     try:
-        new_req, new_set, applied = whatif.apply_changes(req0, body.settings, d["changes"])
+        new_req, new_set, applied = whatif.apply_changes(req0, body.settings, changes)
     except PlanError as e:
         return {**base, "reply": f"I can't apply that: {e}", "error": True}
     if not applied:
@@ -234,10 +267,7 @@ def what_if(body: WhatIfIn):
 @app.post("/api/memo")
 def memo(body: ApproveIn):
     """Streams the trip memo text (Markdown) as it is written by Aivana."""
-    result = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
-    pkg = next((p for p in result["packages"] if p["id"] == body.package_id and p["feasible"]), None)
-    if not pkg:
-        raise ValueError("Choose a feasible package first.")
+    result, pkg = _chosen(body)
 
     def chunks():
         try:
@@ -254,10 +284,7 @@ class MemoCheckIn(ApproveIn):
 @app.post("/api/memo/check")
 def memo_check(body: MemoCheckIn):
     """After the memo streams: every $, time, date and count in it must match the planner's numbers."""
-    result = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
-    pkg = next((p for p in result["packages"] if p["id"] == body.package_id), None)
-    if not pkg:
-        raise ValueError("Unknown package.")
+    result, pkg = _chosen(body)
     return factcheck.check(body.text, ai.memo_facts(result, pkg))
 
 
@@ -273,12 +300,7 @@ def _rooming(body: PlanIn, pkg: dict) -> list[dict]:
 
 @app.post("/api/approve")
 def approve(body: ApproveIn):
-    result = plan(body.request, body.settings, _live_quiet(body.request, body.settings))
-    pkg = next((p for p in result["packages"] if p["id"] == body.package_id), None)
-    if not pkg:
-        raise ValueError("Unknown package.")
-    if not pkg["feasible"]:
-        raise ValueError("This package is not feasible and cannot be approved.")
+    result, pkg = _chosen(body)
     record = {
         "status": "selected - nothing booked yet",
         "approved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

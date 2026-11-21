@@ -80,3 +80,22 @@ def test_typed_recommendation_request_goes_to_the_recommender(monkeypatch):
     r = client.post("/api/whatif", json={"request": REQ, "settings": {}, "message": "which one should we pick? rest matters"}).json()
     assert not r["changed"] and r["recommendation"]["recommendation"]["recommended_option_id"] == "C"
     assert r["reply"] == "C is best."
+
+
+def test_choose_infeasible_package_with_its_priced_fix():
+    no = client.post("/api/approve", json={"request": REQ, "settings": {}, "package_id": "A"})
+    assert no.status_code == 400
+    r = client.post("/api/approve", json={"request": REQ, "settings": {}, "package_id": "A", "accept_fix": True}).json()
+    assert r["package"]["feasible"] and r["package"]["transport"]["relief_driver_usd"] > 0
+    assert any("Included: add a relief driver" in f["message"] for f in r["package"]["flags"])
+
+
+def test_one_click_fix_and_use_this_hotel():
+    capped = {**REQ, "lodging_cap_per_night_usd": 50}
+    plan_b = client.post("/api/plan", json={"request": capped, "settings": {}}).json()
+    fix = next(p for p in plan_b["packages"] if p["id"] == "B")["fixes"][0]
+    r = client.post("/api/whatif/apply", json={"request": capped, "settings": {}, "changes": [fix["change"]]}).json()
+    assert r["changed"] and next(x for x in r["diff"] if x["id"] == "B")["status_after"] == "ok"
+    h = client.post("/api/whatif/apply", json={"request": REQ, "settings": {},
+                                                "changes": [{"field": "preferred_hotel", "op": "set", "value": "Courtyard Peoria Downtown"}]}).json()
+    assert all(p["lodging"]["name"] == "Courtyard Peoria Downtown" for p in h["plan"]["packages"] if p["lodging"])

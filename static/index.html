@@ -66,6 +66,7 @@
         <label>Budget cap (USD, optional) <input name="budget_cap_usd" type="number" min="0" step="50"></label>
         <label>Max lodging per room/night (USD, optional) <input name="lodging_cap_per_night_usd" type="number" min="0" step="5"></label>
         <label>Preferred cuisines for the team dinner <input name="preferred_cuisines" placeholder="e.g. Italian, Mexican"></label>
+        <label>Preferred hotel (optional) <input name="preferred_hotel" maxlength="120" placeholder="Pick one later in &quot;What we compared&quot;"></label>
         <label class="check"><input name="breakfast_included" type="checkbox"> Hotel breakfast included</label>
       </form>
       <div id="dest-check" class="dest"></div>
@@ -144,6 +145,20 @@
 </main>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
+<div class="busy hidden" id="busy" role="status" aria-live="polite">
+  <div class="busy-card"><div class="spinner"></div><p class="phrase"></p></div>
+</div>
+<div class="modal hidden" id="email-modal" role="dialog" aria-modal="true" aria-labelledby="email-title">
+  <div class="modal-card">
+    <div class="memo-head"><h3 id="email-title">Email draft</h3><button class="agent-close" id="email-close" type="button" aria-label="Close" style="display:block">×</button></div>
+    <p class="muted" id="email-note">Edit anything you like. Nothing is sent until you send it from your email app.</p>
+    <label>To <input id="email-to" placeholder="vendor email"></label>
+    <label>Subject <input id="email-subject"></label>
+    <label>Message <textarea id="email-body" rows="13"></textarea></label>
+    <div class="row"><button class="primary" id="email-open">Open in my email app</button><button id="email-copy">Copy text</button>
+      <span class="muted" id="email-copied"></span></div>
+  </div>
+</div>
 <footer>Costs are estimates. Synthetic roster · real BGSU policies and schedule · live prices where available. Team Two Neurons · BGSU Hackathon 2026.</footer>
 <script src="/static/app.js?v=7"></script>
 </body>

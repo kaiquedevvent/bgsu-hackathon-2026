@@ -1,0 +1,15 @@
+# Runs the test suite on every push and pull request. It only reports pass/fail; it never deploys or changes code.
+# Aivana and the map APIs are mocked in the tests, so no API keys are needed here.
+name: tests
+on: [push, pull_request]
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python scripts/validate_datapack.py
+      - run: pytest -q

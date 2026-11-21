@@ -8,6 +8,7 @@ const state = { meta: null, plan: null, rec: null, request: null, settings: null
                 visited: new Set(["request"]), chosen: null, map: null };
 
 const PHRASES = {
+  choose: ["Locking in your choice…", "Building the itinerary…", "Assigning rooms…", "Drawing the map…", "Drafting the quote request…"],
   parse: ["Reading your request…", "Finding the opponent and venue…", "Counting players, coaches and staff…",
           "Checking departure constraints…", "Noting meal preferences…"],
   plan: ["Searching hotels near the stadium…", "Comparing nightly rates…", "Checking bus capacity for the whole team…",
@@ -143,7 +144,13 @@ function validateForm() {
     const kick = `${r.date}T${r.kickoff_local || "23:59"}`;
     if (r.earliest_departure >= kick) errs.push("The earliest departure must be before the game. The team cannot leave after kickoff.");
   }
-  $("#form-errors").innerHTML = errs.map((e) => `<div class="msg error">${esc(e)}</div>`).join("");
+  // Required fields that are still empty get a red outline, so it is obvious what is left to fill.
+  const empty = { opponent: !r.opponent?.trim(), date: !r.date, players: !r.players };
+  for (const [name, isEmpty] of Object.entries(empty)) $(`#req-form [name=${name}]`).classList.toggle("need", isEmpty);
+  const warns = r.players && (r.coaches || 0) + (r.staff || 0) === 0
+    ? ["No coach or staff listed. BGSU student travel needs at least one university employee travelling with the team."] : [];
+  $("#form-errors").innerHTML = errs.map((e) => `<div class="msg error">${esc(e)}</div>`).join("")
+    + warns.map((w) => `<div class="msg warn">${esc(w)}</div>`).join("");
   $("#btn-plan").disabled = errs.length > 0 || destBad;
   return errs.length === 0 && !destBad;
 }
@@ -176,6 +183,7 @@ function readRequest() {
     players: num("players"), coaches: num("coaches") ?? 0, staff: num("staff") ?? 0,
     earliest_departure: f.get("earliest_departure") || null,
     budget_cap_usd: num("budget_cap_usd") || null, lodging_cap_per_night_usd: num("lodging_cap_per_night_usd") || null,
+    preferred_hotel: (f.get("preferred_hotel") || "").trim() || null,
     simulate_future: !$("#simulate-box").classList.contains("hidden") && $("#simulate").checked,
     preferences: { breakfast_included: f.get("breakfast_included") === "on",
                    preferred_cuisines: (f.get("preferred_cuisines") || "").split(",").map((s) => s.trim()).filter(Boolean) },
@@ -197,11 +205,12 @@ function readSettings() {
 const requestKey = () => JSON.stringify([readRequest(), readSettings()]);
 function fillForm(req) {
   const form = $("#req-form");
-  if (req.opponent) form.opponent.value = req.opponent;
-  if (req.date) form.date.value = req.date;
+  form.opponent.value = req.opponent || "";
+  form.date.value = req.date || "";  // never keep an old or default date the text did not state
   form.kickoff_local.value = req.kickoff_local || selectedVenue()?.default_kickoff || "";
   for (const k of ["players", "coaches", "staff", "budget_cap_usd", "lodging_cap_per_night_usd"]) form[k].value = req[k] ?? "";
   form.earliest_departure.value = req.earliest_departure || "";
+  form.preferred_hotel.value = req.preferred_hotel || "";
   form.breakfast_included.checked = !!req.preferences?.breakfast_included;
   form.preferred_cuisines.value = (req.preferences?.preferred_cuisines || []).join(", ");
   updateSimulateBox(); validateForm(); checkDestination();
@@ -217,11 +226,14 @@ $("#btn-parse").addEventListener("click", async (e) => {
     const rm = $("#review-msgs"); rm.innerHTML = "";
     msg(rm, "ok", "Filled from your text by the AI. Please check every field.");
     (r.errors || []).forEach((m) => msg(rm, "error", m));
-    r.missing.forEach((m) => msg(rm, "warn", `Not stated in your text: ${m}`));
+    if (r.missing.length) msg(rm, "warn", `Not stated in your text: ${r.missing.join(", ")}. These fields are marked in red below.`);
+    $$("#req-form .missing").forEach((el) => el.classList.remove("missing"));
+    r.missing.forEach((m) => $(`#req-form [name=${m}]`)?.classList.add("missing"));
     r.warnings.forEach((w) => msg(rm, "warn", w));
     go("review");
   } catch (err) { msg(out, "error", err.message); } finally { e.target.disabled = false; }
 });
+$("#req-form").addEventListener("input", (e) => e.target.classList?.remove("missing"));  // edited = checked by a person
 $("#btn-manual").addEventListener("click", () => { $("#review-msgs").innerHTML = ""; validateForm(); go("review"); });
 
 // ---------- 2 → 3 → 4: plan with live progress ----------
@@ -312,6 +324,16 @@ function bars(k, feasible) {
   }).join("")}<small class="muted">Longer bar = better for that measure.</small></div>`;
 }
 
+// Where the total comes from: bus, hotel, meals, visible without opening Details.
+function costLines(k) {
+  const t = k.transport, L = k.lodging, c = k.costs_usd;
+  const group = k.meals.some((m) => m.type === "group");
+  return `<ul class="costlines">
+    <li><span>🚌 <b>${t.count} × ${esc(t.vehicle_type)}</b> · ${esc(t.vendor)} <small>(BGSU-approved)</small>${t.relief_driver_usd ? " <small>+ relief driver</small>" : ""}</span><b>${money(c.transport)}</b></li>
+    <li><span>🏨 ${L ? `<b>${L.rooms.total} rooms × ${money(L.price_per_night_usd)} × ${L.nights} night${L.nights > 1 ? "s" : ""}</b> · ${esc(L.name)}` : "No hotel (same-day)"}</span><b>${money(c.lodging)}</b></li>
+    <li><span>🍽 Meals · ${group ? "team dinner + per diem" : "per diem"}</span><b>${money(c.meals)}</b></li>
+  </ul>`;
+}
 function renderPlan() {
   const p = state.plan, g = p.game;
   $("#trip-summary").innerHTML = `<b>at ${esc(g.opponent)}</b><span>${esc(g.venue)}, ${esc(g.city)} ${esc(g.state)}</span>
@@ -336,8 +358,12 @@ function renderPlan() {
     const head = k.feasible
       ? `<div class="badges">${isRec ? `<span class="badge rec-inline">★ AI recommends</span>` : ""}${k.badges.map((b) => `<span class="badge good">${esc(b)}</span>`).join("")}</div>`
       : `<div class="badges"><span class="badge bad">Not feasible as planned</span></div>`;
-    const fix = !k.feasible ? `<div class="fixbox"><b>How to make it work</b><ul>${k.fixes.map((f) => `<li>${esc(f.label)}${f.extra_cost_usd ? ` · about +${money(f.extra_cost_usd)}` : ""}${f.note ? ` <small>(${esc(f.note)})</small>` : ""}</li>`).join("")}</ul>
-        ${k.total_with_fix_usd !== k.costs_usd.total ? `<div>Estimated total with the fix: <b>${money(k.total_with_fix_usd)}</b></div>` : ""}</div>` : "";
+    const costOnly = !k.feasible && (k.fixes || []).length > 0 && k.fixes.every((f) => f.kind === "cost");
+    const fix = !k.feasible ? `<div class="fixbox"><b>How to make it work</b><ul>${k.fixes.map((f, i) => `<li>${esc(f.label)}${f.extra_cost_usd ? ` · about +${money(f.extra_cost_usd)}` : ""}${f.note ? ` <small>(${esc(f.note)})</small>` : ""}
+          ${f.change ? `<button class="mini" data-fix="${esc(k.id)}" data-i="${i}">Apply this change</button>` : ""}</li>`).join("")}</ul>
+        ${k.total_with_fix_usd !== k.costs_usd.total ? `<div>Estimated total with the fix: <b>${money(k.total_with_fix_usd)}</b></div>` : ""}
+        ${costOnly ? `<button class="primary withfix" data-choose="${esc(k.id)}" data-accept="1">Choose with the fix · ${money(k.total_with_fix_usd)}</button>
+          <small class="muted">The rule is still met: the fix and its cost are added to this plan.</small>` : ""}</div>` : "";
     const hotel = L ? `<div class="kv"><b>Hotel:</b> ${L.url ? `<a href="${esc(L.url)}" target="_blank" rel="noopener">${esc(L.name)}</a>` : esc(L.name)} · ${Math.round(L.travel_min_to_venue)} min to the stadium · ${L.rooms.total} rooms (${L.rooms.players} players, ${L.rooms.coaches_staff} coaches/staff, ${L.rooms.drivers} driver) · ${money(L.price_per_night_usd)}/night <small>(${L.price_source === "serpapi_google_hotels" ? "live price" : esc(L.price_source)})</small></div>`
       : `<div class="kv"><b>Hotel:</b> none</div>`;
     const meals = k.meals.map((m) => `${m.meal}${m.post_game ? " (after game)" : ""}${m.type === "group" ? ` · team dinner at ${esc(m.group.name)} (${esc(m.group.cuisine)})` : ""}`).join(", ");
@@ -347,6 +373,7 @@ function renderPlan() {
       <h3>${esc(k.id)} · ${esc(k.name)}</h3>
       <div class="idea">${esc(k.idea)}</div>
       <div class="total"><span class="amt">${money(k.costs_usd.total)}</span> <small>estimated</small>${delta != null ? `<span class="delta ${delta > 0 ? "up" : "down"}">${delta > 0 ? "+" : "−"}${money(Math.abs(delta))} vs ${esc(ref.id)}</span>` : ""}</div>
+      ${costLines(k)}
       ${!k.feasible ? `<p class="why">${esc(k.flags.filter((f) => f.level === "block").map((f) => f.message).join(" "))}</p>${fix}` : bars(k, feasible)}
       ${o ? `<div class="proscons"><div class="pros"><h4>AI · pros</h4><ul>${o.pros.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div><div class="cons"><h4>AI · cons</h4><ul>${o.cons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>` : ""}
       <details class="more"><summary>Details</summary>
@@ -361,19 +388,31 @@ function renderPlan() {
   }).join("");
   $("#ruled-out").innerHTML = p.ruled_out.length ? `<p class="muted">Ruled out: ${p.ruled_out.map((r) => `<b>${esc(r.name)}</b> (${esc(r.reasons.join(" "))})`).join("; ")}</p>` : "";
   renderCompared(p.compared);
+  $$("[data-hotel]").forEach((b) => b.addEventListener("click", () =>
+    applyChanges(`Use ${b.dataset.hotel} for the overnight packages`, [{ field: "preferred_hotel", op: "set", value: b.dataset.hotel }])));
+  $("#hotel-auto")?.addEventListener("click", () =>
+    applyChanges("Go back to the automatic hotel choice", [{ field: "preferred_hotel", op: "clear", value: "" }]));
   $("#trip-flags").innerHTML = flagList(p.trip_flags) + `<p class="muted">${esc(p.disclaimer)}</p>`;
-  $$("[data-choose]").forEach((b) => b.addEventListener("click", () => choose(b.dataset.choose, b)));
+  $$("[data-choose]").forEach((b) => b.addEventListener("click", () => choose(b.dataset.choose, b, !!b.dataset.accept)));
+  $$("[data-fix]").forEach((b) => b.addEventListener("click", () => {
+    const f = state.plan.packages.find((x) => x.id === b.dataset.fix).fixes[+b.dataset.i];
+    applyChanges(f.label, [f.change]);
+  }));
 }
 
 function renderCompared(c) {
+  const overnight = state.plan.packages.some((p) => p.lodging);
+  const picked = (state.request?.preferred_hotel || "").toLowerCase();
   const live = (s) => (s === "serpapi_google_hotels" ? `<span class="src live mini">live</span>` : `<span class="src est mini">estimate</span>`);
   const hotels = c.hotels.map((h) => `<tr class="${h.within_limit ? "" : "dim"}"><td>${h.url ? `<a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.name)}</a>` : esc(h.name)}</td>
     <td>${money(h.price_per_night_usd)}</td><td>${h.travel_min_to_venue != null ? Math.round(h.travel_min_to_venue) + " min" : "–"}</td>
-    <td>${h.breakfast ? "yes" : "–"}</td><td>${live(h.source)}</td><td>${h.chosen_by.length ? `<b>${h.chosen_by.join(", ")}</b>` : h.within_limit ? "" : "too far / over cap"}</td></tr>`).join("");
+    <td>${h.breakfast ? "yes" : "–"}</td><td>${live(h.source)}</td><td>${h.chosen_by.length ? `<b>${h.chosen_by.join(", ")}</b>` : h.within_limit ? "" : "too far / over cap"}</td>
+    <td>${overnight ? (picked && picked === h.name.toLowerCase() ? `<span class="badge good">your pick</span>` : `<button class="mini" data-hotel="${esc(h.name)}">Use this hotel</button>`) : ""}</td></tr>`).join("");
   const rests = c.restaurants.map((r) => `<tr class="${r.excluded ? "dim" : ""}"><td>${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name)}</td>
     <td>${esc(r.cuisine)}</td><td>~${money(r.price_per_person_usd)}</td><td>${r.travel_min != null ? Math.round(r.travel_min) + " min" : "–"}</td>
     <td>${r.chosen_by.length ? `<b>team dinner (${r.chosen_by.join(", ")})</b>` : esc(r.excluded)}</td></tr>`).join("");
-  $("#compared").innerHTML = `<h4>Hotels (${c.hotels.length})</h4><table class="cmp"><tr><th>Hotel</th><th>Per night</th><th>To stadium</th><th>Breakfast</th><th>Price</th><th>Used by</th></tr>${hotels}</table>
+  $("#compared").innerHTML = `<h4>Hotels (${c.hotels.length})</h4><table class="cmp"><tr><th>Hotel</th><th>Per night</th><th>To stadium</th><th>Breakfast</th><th>Price</th><th>Used by</th><th></th></tr>${hotels}</table>
+    ${picked ? `<p class="muted">Packages B and C use your hotel pick. <button class="link" id="hotel-auto">Back to the automatic choice</button></p>` : ""}
     <h4>Restaurants (${c.restaurants.length})</h4><table class="cmp"><tr><th>Restaurant</th><th>Cuisine</th><th>Per person</th><th>Drive</th><th>Use</th></tr>${rests}</table>
     <p class="muted">Restaurant prices per person come from Google's price range when it shows one, otherwise an estimate by type. Hotel prices marked live are public Google Hotels rates for the night before the game, not group quotes.</p>`;
 }
@@ -482,6 +521,22 @@ async function askWhatIf(text) {
       }
       return;
     }
+    showChange(r, prevRecId);
+  });
+}
+// One-click changes from the page (fix buttons, "Use this hotel"): code applies them, the agent shows the diff.
+async function applyChanges(label, changes) {
+  $("#agent").classList.add("open");
+  const prevRecId = state.rec?.recommendation.recommended_option_id || null;
+  await agentTurn(label, WHATIF_PHRASES, async (done) => {
+    const r = await api("/api/whatif/apply", { request: state.request, settings: state.settings, changes, recommend: !!state.rec });
+    done();
+    state.whatif.history.push({ role: "user", text: label }, { role: "assistant", text: r.reply });
+    if (!r.changed) { bubble("ai", esc(r.reply), r.error ? "err" : ""); return; }
+    showChange(r, prevRecId);
+  });
+}
+function showChange(r, prevRecId) {
     state.whatif.undo.push({ request: state.request, settings: state.settings, plan: state.plan, rec: state.rec });
     $$("#whatif-log [data-undo]").forEach((x) => x.remove());  // only the newest change shows Undo
     adoptPlan(r.request, r.settings, r.plan, r.recommendation);
@@ -492,7 +547,6 @@ async function askWhatIf(text) {
       <div class="row tight"><button class="link" data-undo>↶ Undo</button><small class="muted">Review form updated too.</small></div>`);
     (r.warnings || []).forEach((w) => b.insertAdjacentHTML("beforeend", `<div class="msg warn">${esc(w)}</div>`));
     b.querySelector("[data-undo]").addEventListener("click", (e) => undoWhatIf(e.target));
-  });
 }
 function undoWhatIf(btn) {
   const prev = state.whatif.undo.pop();
@@ -508,18 +562,37 @@ function undoWhatIf(btn) {
 }
 
 // ---------- 5: trip plan (nothing is booked) ----------
-async function choose(id, btn) {
+async function choose(id, btn, acceptFix = false) {
   btn.disabled = true;
   try {
-    const r = await api("/api/approve", { request: state.request, settings: state.settings, package_id: id,
-                                          recommended_id: state.rec?.recommendation.recommended_option_id || null });
-    state.chosen = r;
+    const r = await withLoader($("#busy"), PHRASES.choose, 1800, () => api("/api/approve", {
+      request: state.request, settings: state.settings, package_id: id, accept_fix: acceptFix,
+      recommended_id: state.rec?.recommendation.recommended_option_id || null }));
+    state.chosen = r; state.acceptFix = acceptFix;
     renderTripPlan(r);
     go("approved");
     streamMemo(id);
   } catch (err) { bubble("ai", esc(err.message), "err"); $("#agent").classList.add("open"); } finally { btn.disabled = false; }
 }
 
+// Editable email draft: the person reviews and edits it, then sends it from their own email app.
+function openEmail(d) {
+  $("#email-to").value = d.to || ""; $("#email-subject").value = d.subject; $("#email-body").value = d.body;
+  $("#email-note").textContent = `Edit anything you like. Nothing is sent until you send it from your email app. ${d.note || ""}`;
+  $("#email-copied").textContent = "";
+  $("#email-modal").classList.remove("hidden");
+  const body = $("#email-body"); body.focus(); body.setSelectionRange(0, 0); body.scrollTop = 0;
+}
+$("#email-close").addEventListener("click", () => $("#email-modal").classList.add("hidden"));
+$("#email-modal").addEventListener("click", (e) => { if (e.target.id === "email-modal") $("#email-modal").classList.add("hidden"); });
+$("#email-open").addEventListener("click", () => {
+  const q = `subject=${encodeURIComponent($("#email-subject").value)}&body=${encodeURIComponent($("#email-body").value)}`;
+  window.location.href = `mailto:${encodeURIComponent($("#email-to").value.trim())}?${q}`;
+});
+$("#email-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(`Subject: ${$("#email-subject").value}\n\n${$("#email-body").value}`); $("#email-copied").textContent = "Copied."; }
+  catch (e) { $("#email-copied").textContent = "Copy failed; select the text and copy it."; }
+});
 function roomingCard(rooms) {
   if (!rooms || !rooms.length) return "";
   const kinds = { players: "Players", "coaches/staff": "Coaches & staff", driver: "Driver" };
@@ -552,11 +625,18 @@ function renderTripPlan(r) {
   ].sort((a, b) => (Date.parse(a[0]) - Date.parse(b[0])) || (a[1] - b[1]));
   state.itinerary = steps;
   const venueQ = `${g.venue}, ${g.city}, ${g.state}`;
-  const quote = encodeURIComponent(`Charter quote request - BGSU men's soccer at ${g.opponent}`);
-  const quoteBody = encodeURIComponent(`Hello,\n\nWe would like a quote for a charter trip:\n- Group: ${r.package.transport.count} vehicle(s), about ${state.plan.travelers.total} passengers plus equipment\n- From: BGSU, Bowling Green, OH\n- To: ${venueQ}\n- Depart: ${T.depart_home}\n- Return: leave ${T.leave_after_game}, back ${T.return_home}\n${L ? `- Overnight: ${L.nights} night(s) at ${L.name} (driver room needed)\n` : ""}\nThank you,\nBGSU Athletics`);
+  const n = state.plan.travelers.total;
+  state.drafts = {
+    bus: { to: "", subject: `Charter quote request - BGSU men's soccer at ${g.opponent}, ${fmtDate(g.date)}`,
+      note: `${k.transport.vendor} is on BGSU's contracted charter supplier list. Their email is on the BGSU Purchasing page.`,
+      body: `Hello,\n\nBGSU Athletics would like a quote for a charter trip:\n\n- Group: ${n} travelers (${state.plan.travelers.players} players, ${state.plan.travelers.coaches} coaches, ${state.plan.travelers.staff} staff) plus team equipment\n- Vehicle: ${k.transport.count} x ${k.transport.vehicle_type}${k.transport.relief_driver_usd ? " with a relief driver (long trip)" : ""}\n- From: BGSU, Bowling Green, OH\n- To: ${venueQ}\n- Depart: ${T.depart_home}\n- Return: leave ${T.leave_after_game}, back about ${T.return_home}\n${L ? `- Overnight: ${L.nights} night(s) at ${L.name}; please include the driver's room and meals\n` : ""}\nPlease send the total price, what is included, and the payment terms. We pay with a BGSU purchasing card.\n\nThank you,\nBGSU Athletics` },
+    ...(L ? { hotel: { to: "", subject: `Group rate request - ${L.rooms.total} rooms, ${T.arrive_city.split(",").slice(0, 2).join(",")}`,
+      note: "Hotel group sales emails are usually on the hotel's website (\"Groups\" or \"Meetings\").",
+      body: `Hello,\n\nBGSU Athletics (men's soccer) is looking for a group rate:\n\n- Check-in: ${T.arrive_city}\n- Nights: ${L.nights}\n- Rooms: ${L.rooms.total} (${L.rooms.players} for players, ${L.rooms.coaches_staff} for coaches and staff, ${L.rooms.drivers} for the bus driver)\n- Group: ${n} travelers; game at ${venueQ}\n${L.breakfast_included ? "- Breakfast included, please confirm\n" : ""}\nWe found a public rate of about $${Math.round(L.price_per_night_usd)} per night. Could you offer a group rate, and send the cancellation policy? We can send a rooming list.\n\nThank you,\nBGSU Athletics` } } : {}),
+  };
   const todo = [
-    [`Request a firm quote from ${k.transport.vendor} (BGSU-approved charter vendor)`, `mailto:?subject=${quote}&body=${quoteBody}`, "Draft email"],
-    ...(L ? [[`Ask ${L.name} for a group rate for ${L.rooms.total} rooms`, L.url || gmaps(L.lat, L.lon), "Hotel page"]] : []),
+    [`Request a firm quote from ${k.transport.vendor} (BGSU-approved charter vendor)`, "email:bus", "Draft email"],
+    ...(L ? [[`Ask ${L.name} for a group rate for ${L.rooms.total} rooms`, "email:hotel", "Draft email"]] : []),
     ...(R ? [[`Confirm a table for ${state.plan.travelers.total} at ${R.name}`, R.url || "#", "Map / info"]] : []),
     ["Register the trip under the BGSU Student Travel Policy", "https://www.bgsu.edu/dean-of-students/student-travel-policy", "BGSU policy"],
     ["Pay with the BGSU purchasing card (PCard) and keep dated quotes", "https://www.bgsu.edu/policies/finance-administration/3341-6-38.html", "Purchasing policy"],
@@ -574,7 +654,7 @@ function renderTripPlan(r) {
       <div class="card"><h3>Itinerary</h3><ul class="timeline">${steps.map(([, , t, d]) => `<li>${esc(d)}<small>${esc(t)}</small></li>`).join("")}</ul></div>
     </div>
     ${roomingCard(r.rooming)}
-    <div class="card"><h3>Next steps</h3><ul class="todo">${todo.map(([t, href, label], i) => `<li><label class="check"><input type="checkbox" id="todo-${i}"> ${esc(t)}</label>${href && href !== "#" ? `<a class="btnlink" target="_blank" rel="noopener" href="${esc(href)}">${esc(label)}</a>` : ""}</li>`).join("")}</ul></div>
+    <div class="card"><h3>Next steps</h3><ul class="todo">${todo.map(([t, href, label], i) => `<li><label class="check"><input type="checkbox" id="todo-${i}"> ${esc(t)}</label>${href.startsWith("email:") ? `<button class="btnlink" data-email="${href.slice(6)}">${esc(label)}</button>` : href && href !== "#" ? `<a class="btnlink" target="_blank" rel="noopener" href="${esc(href)}">${esc(label)}</a>` : ""}</li>`).join("")}</ul></div>
     <div class="card memo"><div class="memo-head"><h3>Memo for the approver</h3><button id="btn-copy">Copy</button></div>
       <div id="memo" class="memo-body"><span class="muted">Writing the memo…</span></div></div>
     <p class="muted">${esc(r.disclaimer)}</p>
@@ -583,6 +663,7 @@ function renderTripPlan(r) {
   $("#btn-new").addEventListener("click", () => { $("#free-text").value = ""; state.visited = new Set(["request"]); go("request"); });
   $("#btn-print").addEventListener("click", () => window.print());
   $("#btn-ics").addEventListener("click", downloadIcs);
+  $$("[data-email]").forEach((b) => b.addEventListener("click", () => openEmail(state.drafts[b.dataset.email])));
   $("#btn-rooming-csv")?.addEventListener("click", () => downloadRoomingCsv(r));
   $("#btn-copy").addEventListener("click", () => navigator.clipboard?.writeText(state.memoText || ""));
   state.mapArgs = [V, L, R, g];
@@ -633,7 +714,7 @@ async function streamMemo(id) {
   const box = $("#memo"); state.memoText = "";
   try {
     const res = await fetch("/api/memo", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ request: state.request, settings: state.settings, package_id: id }) });
+      body: JSON.stringify({ request: state.request, settings: state.settings, package_id: id, accept_fix: !!state.acceptFix }) });
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Error ${res.status}`); }
     const reader = res.body.getReader(), dec = new TextDecoder();
     for (;;) {
@@ -650,7 +731,7 @@ async function streamMemo(id) {
 async function checkMemo(id, text) {
   const box = $("#memo");
   try {
-    const r = await api("/api/memo/check", { request: state.request, settings: state.settings, package_id: id, text });
+    const r = await api("/api/memo/check", { request: state.request, settings: state.settings, package_id: id, accept_fix: !!state.acceptFix, text });
     let marked = text;
     for (const u of r.unverified) marked = marked.split(u).join(`\u27e6${u}\u27e7`);
     let html = mdToHtml(marked).replace(/\u27e6(.*?)\u27e7/g, '<mark class="unverified" title="Not one of the planner\'s numbers - check it">$1</mark>');

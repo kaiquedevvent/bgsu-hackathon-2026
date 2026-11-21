@@ -284,3 +284,22 @@ mark.unverified { background: #ffe1a8; border-bottom: 2px solid var(--warn); pad
 .room.staff { background: #faf7f5; }
 .room ul { margin: 4px 0 0; padding-left: 16px; }
 @media print { .rooms { grid-template-columns: repeat(3, 1fr); } #btn-rooming-csv { display: none; } .room { break-inside: avoid; } }
+.costlines { list-style: none; padding: 0; margin: 4px 0 10px; font-size: 13px; }
+.costlines li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.costlines li span { color: var(--ink); min-width: 0; }
+.costlines small { color: var(--muted); }
+.pkg.infeasible .costlines { opacity: .7; }
+/* fields the AI could not find in the text, or required fields still empty */
+#req-form input.missing, #req-form input.need { border-color: #e8a29b; background: #fff5f4; box-shadow: 0 0 0 3px rgba(179,38,30,.08); }
+button.mini { font-size: 12px; padding: 3px 9px; border-radius: 99px; margin-left: 6px; }
+.fixbox .withfix { margin-top: 10px; width: 100%; }
+.fixbox small { display: block; margin-top: 4px; }
+.busy { position: fixed; inset: 0; background: rgba(31,26,23,.35); display: grid; place-items: center; z-index: 50; backdrop-filter: blur(2px); }
+.busy.hidden, .modal.hidden { display: none; }
+.busy-card { background: #fff; border-radius: 16px; padding: 26px 34px; text-align: center; min-width: 300px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
+.busy-card .phrase { margin: 12px 0 0; color: var(--brown); font-weight: 600; transition: opacity .25s; }
+.busy-card .phrase.fade { opacity: 0; }
+.spinner { width: 38px; height: 38px; margin: 0 auto; border-radius: 50%; border: 4px solid var(--orange-soft); border-top-color: var(--orange); animation: spin .8s linear infinite; }
+.modal { position: fixed; inset: 0; background: rgba(31,26,23,.4); display: grid; place-items: center; z-index: 60; padding: 20px; }
+.modal-card { background: #fff; border-radius: 16px; padding: 20px 24px; width: min(680px, 100%); max-height: 92vh; overflow-y: auto; }
+.modal-card textarea { width: 100%; font: inherit; font-size: 14px; }

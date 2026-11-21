@@ -145,3 +145,9 @@ def test_far_trip_includes_relief_driver_instead_of_refusing(monkeypatch):
         assert any(f["code"] == "DRIVER-HOURS" and "Included" in f["message"] for f in p["flags"])
         c = p["costs_usd"]
         assert abs(c["transport"] + c["lodging"] + c["meals"] - c["total"]) <= 2
+
+
+def test_trip_without_coach_or_staff_is_flagged():
+    r = plan(req(coaches=0, staff=0))
+    assert any(f["code"] == "NO-SUPERVISOR" for f in r["trip_flags"])
+    assert not any(f["code"] == "NO-SUPERVISOR" for f in plan(req())["trip_flags"])

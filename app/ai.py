@@ -284,6 +284,7 @@ WHATIF_SYSTEM = (
     "intent=recommend: the user asks which package to choose or wants a recommendation (no change). "
     "intent=new_trip: the user wants a different opponent or game date. intent=unclear: ask one short question in reply. "
     "Longer stays (extra nights after the game) are not supported yet: answer as a question and say so. "
+    "To pick a hotel use field preferred_hotel with a name from hotels_you_can_choose (clear = back to the automatic choice). "
     "Never do arithmetic on prices. Keep reply under 60 words."
 )
 

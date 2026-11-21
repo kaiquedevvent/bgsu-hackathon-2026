@@ -22,6 +22,7 @@ FIELDS: dict[str, tuple[str, str, str]] = {
     "lodging_cap_per_night_usd": ("request", "money", "Max lodging per room/night"),
     "breakfast_included": ("pref", "bool", "Hotel breakfast included"),
     "preferred_cuisines": ("pref", "list", "Preferred cuisines"),
+    "preferred_hotel": ("request", "text", "Hotel"),
     "players_per_room": ("setting", "int", "Players per room"),
     "staff_per_room": ("setting", "int", "Coaches/staff per room"),
     "seats_per_bus_override": ("setting", "int", "Seats per bus"),
@@ -76,7 +77,7 @@ def _show(v, kind: str) -> str:
 def _new_value(field: str, op: str, value: str, cur, req: dict):
     kind = FIELDS[field][1]
     if op == "clear":
-        if kind in ("money", "list") or field in ("seats_per_bus_override", "earliest_departure"):
+        if kind in ("money", "list", "text") or field in ("seats_per_bus_override", "earliest_departure"):
             return [] if kind == "list" else None
         raise PlanError(f"{FIELDS[field][2]} cannot be left empty.")
     if op in ("increase", "decrease"):
@@ -96,7 +97,7 @@ def _new_value(field: str, op: str, value: str, cur, req: dict):
         return str(value).strip().lower() in ("true", "yes", "1", "on")
     if kind == "list":
         return [x.strip() for x in str(value).split(",") if x.strip()]
-    if kind == "time":
+    if kind in ("time", "text"):
         return str(value).strip()
     if kind == "datetime":
         v = str(value).strip().replace(" ", "T")
